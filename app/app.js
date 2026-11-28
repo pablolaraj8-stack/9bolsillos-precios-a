@@ -530,7 +530,7 @@ function viewHome() {
 const LANGS = { es: 'Español / inglés', ja: 'Japonés', ko: 'Coreano', 'zh-tw': 'Chino (trad.)', 'zh-cn': 'Chino (simpl.)', id: 'Indonesio', th: 'Tailandés' };
 const NAME = 'COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local)';
 
-let setsFilter = 'es', setsQuery = '';
+let setsFilter = 'es', setsQuery = '', moneyDraw = 0;
 const SETS_LANG = 'es', ILL_LANG = 'ja';
 const isMasterSet = id => (COL.setMode || {})[id] === 'master';
 // Progreso del máster set: versiones que tienes de todas las que cuentan en ese set
@@ -541,6 +541,30 @@ function masterProgress(setId) {
   cards.forEach(c => { const ks = ownedKeys(c.card_id, vm[c.card_id]);
     uniqVariants(vm[c.card_id]).filter(v => !(v && v.stamp) && !hiddenVariant(c, v)).forEach(v => { total++; if (ks.has(vkey(v))) have++; }); });
   return { have, total };
+}
+// Dinero que cuesta cada set entero a precio de hoy y cuánto llevas ya (básico: la versión más barata o la tuya; máster: cada versión)
+let SET_MONEY = { stamp: null, map: {} };
+function setMoney(setIds) {
+  const stamp = (COL.updatedAt || 0) + '|' + JSON.stringify(COL.setMode || {});
+  if (SET_MONEY.stamp !== stamp) SET_MONEY = { stamp, map: {} };
+  const need = setIds.filter(id => !(id in SET_MONEY.map));
+  if (need.length) {
+    const cards = q(`SELECT c.card_id, c.set_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id)
+      WHERE c.set_id IN (${need.map(() => '?').join(',')})`, need).filter(c => !hiddenCard(c));
+    const vm = variantsOf(cards.map(c => c.card_id));
+    need.forEach(id => SET_MONEY.map[id] = { total: 0, have: 0 });
+    cards.forEach(c => {
+      const m = SET_MONEY.map[c.set_id], vs = vm[c.card_id];
+      if (isMasterSet(c.set_id)) {
+        const ks = ownedKeys(c.card_id, vs);
+        uniqVariants(vs).filter(v => !(v && v.stamp) && !hiddenVariant(c, v)).forEach(v => { const pr = vPrice(v) || 0; m.total += pr; if (ks.has(vkey(v))) m.have += pr; });
+      } else {
+        const own = !!COL.cards[c.card_id], pr = (own ? vPrice(ownedVariant(c.card_id, vs)) : cheapest(vs)) || 0;
+        m.total += pr; if (own) m.have += pr;
+      }
+    });
+  }
+  return SET_MONEY.map;
 }
 const setsPills = () => `<div class="pills onerow">${[['es', 'Todos los sets'], ['mine', 'Mis sets'], ['sealed', 'Mi sellado']].map(([k, l]) => `<button class="pill ${setsFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>`;
 // Siglas oficiales del set (p. ej. CRI). Las bases antiguas no tienen la columna.
@@ -564,8 +588,12 @@ function viewSets() {
       const o = m ? mp.have : ownCount[r.set_id] || 0, tot = m ? mp.total : r.n, p = tot ? Math.round(o / tot * 100) : 0;
       const tag = m ? `<span class="modetag master">${ico('crown', 11)} Máster</span>` : (ownCount[r.set_id] ? '<span class="modetag">Básico</span>' : '');
       return `<a class="setrow ${m ? 'master' : ''}" href="#/set/${encodeURIComponent(r.set_id)}"><div class="logobox">${setLogo(r.ib, 'setlogo', r.name, r.set_id)}${m ? `<span class="crown">${ico('crown', 12)}</span>` : ''}</div><div class="col" style="flex:1;min-width:0;gap:3px"><div class="row" style="gap:6px;min-width:0"><b class="ell">${esc(r.name)}</b>${tag}${abbrTag(r.abbr)}</div><span class="muted ell">${esc(r.serie)} · ${r.release_date ? esc(r.release_date.slice(0, 4)) : ''}${setsFilter === 'otros' || setsFilter === 'mine' ? ' · ' + esc(LANGS[r.lang] || r.lang) : ''}</span>
-        <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o ? 'has' : ''}">${o ? `${o}/${tot}` : tot}</span></div></div></a>`;
+        <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o ? 'has' : ''}">${o ? `${o}/${tot}` : tot}</span></div><span class="setmoney" data-sm="${esc(r.set_id)}">&nbsp;</span></div></a>`;
     }).join('') || '<p class="muted">No hay sets que coincidan.</p>';
+    const myDraw = ++moneyDraw;
+    setTimeout(() => { if (myDraw !== moneyDraw) return; const ids = list.map(r => r.set_id); let M; try { M = setMoney(ids); } catch (e) { return; }
+      document.querySelectorAll('[data-sm]').forEach(el => { const m = M[el.dataset.sm]; if (!m || !m.total) { el.textContent = ''; return; }
+        el.innerHTML = m.have ? `Llevas <b>${eur(m.have)}</b> de ${eur(m.total)} · faltan <b>${eur(m.total - m.have)}</b>` : `Coleccionarlo entero: <b>${eur(m.total)}</b>`; }); }, 30);
   };
   $view.innerHTML = `<div class="stack"><div class="between"><h1>Colección</h1><a class="pill" style="display:flex;align-items:center" href="#/illustrators">Ilustradores →</a></div>
     <input type="search" id="sq" placeholder="Buscar set…" value="${esc(setsQuery)}">
