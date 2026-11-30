@@ -758,7 +758,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       <div class="between muted" style="flex-wrap:wrap"><span>Tu parte vale <b style="color:var(--tx)">${eur(val)}</b></span><span>Completarlo hoy: <b style="color:var(--tx)">${eur(missCost)}</b></span></div>
       ${key.startsWith('set:') && missCost > 0 ? finishLine(missCost, E.length - have) : ''}
       ${budgetButton()}
-      ${key.startsWith('set:') ? `<div class="row" style="gap:8px;flex-wrap:wrap"><a class="pill" href="#/abrir/${encodeURIComponent(key.slice(4))}" style="font-size:13px;display:inline-flex;align-items:center">Apuntar una apertura</a><a class="pill" href="#/faltas/${encodeURIComponent(key.slice(4))}" style="font-size:13px;display:inline-flex;align-items:center">Lista de faltas</a></div>` : ''}`;
+      ${key.startsWith('set:') ? `<div class="row" style="gap:8px;flex-wrap:wrap"><a class="pill" href="#/abrir/${encodeURIComponent(key.slice(4))}" style="font-size:13px;display:inline-flex;align-items:center">Apuntar una apertura</a><a class="pill" href="#/faltas/${encodeURIComponent(key.slice(4))}" style="font-size:13px;display:inline-flex;align-items:center">Lista de faltas</a><a class="pill" href="#/simulador/${encodeURIComponent(key.slice(4))}" style="font-size:13px;display:inline-flex;align-items:center">Simular sobres</a></div>` : ''}`;
     const bb = headEl.querySelector('[data-bulk]'); if (bb) bb.onclick = () => bulkAlerts(key, cards.filter(c => !COL.cards[c.card_id]).map(c => { const v = (vmap[c.card_id] || []).slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0]; return v && vPrice(v) ? { key: v.cm_product_id + '|' + (v.variant || ''), card: c.card_id, cm: v.cm_product_id, variant: v.variant, price: vPrice(v), name: c.name } : null; }).filter(Boolean), draw);
     const tile = (e, i, pocket) => {
       const c = e.c, has = owns(e), pr = priceOf(e);
@@ -2328,6 +2328,119 @@ function viewWidget() {
   document.getElementById('wnew').onclick = () => { if (!confirm('El widget que tengas puesto dejará de funcionar hasta que pegues el código nuevo. ¿Seguir?')) return; delete COL.widgetToken; saveCol(); viewWidget(); };
 }
 
+/* ---------- simulador de sobres ---------- */
+// Probabilidades aproximadas de los sobres de Escarlata y Púrpura / Megaevolución (aperturas públicas de TCGplayer y otros).
+// Sobre de 10 cartas: 4 comunes, 3 infrecuentes, 1 reverse, 1 reverse que puede ser «hit» y 1 rara que puede mejorar.
+const SIM_MIN_DATE = '2023-03-01';
+function simRates(release) {
+  const late = (release || '') >= '2024-03-01';   // desde Fuerzas Temporales las SIR y las doradas son mucho más difíciles
+  return {
+    hit: [['Illustration rare', 1 / 13], ['Special illustration rare', late ? 1 / 87 : 1 / 32], ['Hyper rare', late ? 1 / 188 : 1 / 54],
+      ['Mega Hyper Rare', 1 / 500], ['ACE SPEC Rare', 1 / 20], ['Shiny rare', 1 / 4], ['Shiny Ultra Rare', 1 / 13]],
+    rare: [['Double rare', 1 / 6], ['Ultra Rare', 1 / 15]],
+    other: 1 / 100   // rarezas especiales sin datos (p. ej. de sets de aniversario)
+  };
+}
+const SIM_RAR_ES = { 'Common': 'Común', 'Uncommon': 'Infrecuente', 'Rare': 'Rara', 'Double rare': 'Doble rara', 'Ultra Rare': 'Ultra rara',
+  'Illustration rare': 'Ilustración rara', 'Special illustration rare': 'Ilustración especial', 'Hyper rare': 'Hiper rara (dorada)',
+  'Mega Hyper Rare': 'Mega hiper rara', 'ACE SPEC Rare': 'AS TÁCTICO', 'Shiny rare': 'Variocolor', 'Shiny Ultra Rare': 'Ultra variocolor' };
+const simRar = r => SIM_RAR_ES[r] || r || '';
+const SIM_BASE = new Set(['Common', 'Uncommon', 'Rare', 'Promo', 'None', null, '']);
+function simPools(setId) {
+  const s = q(`SELECT set_id, lang, release_date, cm_expansion_id, COALESCE(name_es,name_en,name_ja,name_local) name FROM sets WHERE set_id=?`, [setId])[0];
+  if (!s) return null;
+  const cards = q(`SELECT c.card_id, c.local_id, c.rarity, c.image_base, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name,
+    (c.name_es IS NULL AND ? = 'es' AND ? >= '2019') no_es FROM cards c WHERE c.set_id = ?`, [s.lang, s.release_date || '', setId]).filter(c => !hiddenCard(c));
+  const vm = variantsOf(cards.map(c => c.card_id));
+  cards.forEach(c => { const vs = vm[c.card_id] || [];
+    c.p = cheapest(vs.filter(v => !isRevHolo(v)), c.card_id) ?? cheapest(vs, c.card_id) ?? 0;
+    const rv = vs.filter(isRevHolo).map(vPrice).filter(x => x != null);
+    c.pr = rv.length ? Math.min(...rv) : c.p; });
+  const by = {}; cards.forEach(c => (by[c.rarity] ||= []).push(c));
+  // Precio del sobre: el sobre suelto más barato del set en Cardmarket
+  let pack = null;
+  if (s.cm_expansion_id) q(`SELECT p.name, p.category, pr.trend, pr.avg30, pr.low FROM cm_products p LEFT JOIN prices pr USING(cm_product_id)
+    WHERE p.kind='sealed' AND p.cm_expansion_id = ? AND p.category = 'Pokémon Booster'`, [s.cm_expansion_id])
+    .forEach(x => { if (cmSealedType(x) !== 'booster' || /\d+-Pack|Sleeved/i.test(x.name || '')) return; const p = rPrice(x); if (p != null && (pack == null || p < pack)) pack = p; });
+  return { s, by, cards, pack };
+}
+// Cada ranura es una tabla [probabilidad, montón, ¿reverse?]; lo que sobra va a la opción por defecto
+function simSlots(P) {
+  const R = simRates(P.s.release_date), by = P.by;
+  const base = ['Common', 'Uncommon', 'Rare'].flatMap(r => by[r] || []);
+  const hit = [], rare = [];
+  R.hit.forEach(([r, p]) => { if (by[r]) hit.push([p, by[r], false, r]); });
+  Object.keys(by).forEach(r => { if (!SIM_BASE.has(r) && !R.hit.some(h => h[0] === r) && !R.rare.some(h => h[0] === r)) hit.push([R.other, by[r], false, r]); });
+  R.rare.forEach(([r, p]) => { if (by[r]) rare.push([p, by[r], false, r]); });
+  const fill = (t, def) => { const used = t.reduce((a, x) => a + x[0], 0); return used >= 1 ? t.map(x => [x[0] / used, x[1], x[2], x[3]]) : t.concat([[1 - used, def[0], def[1], def[2]]]); };
+  const C = by.Common || [], U = by.Uncommon || [], Ra = by.Rare || U;
+  return [
+    ...Array(4).fill([[1, C, false, 'Common']]), ...Array(3).fill([[1, U, false, 'Uncommon']]),
+    [[1, base, true, 'Reverse']],
+    fill(hit, [base, true, 'Reverse']),
+    fill(rare, [Ra, false, 'Rare'])
+  ];
+}
+const simPrice = (c, rev) => (rev ? c.pr : c.p) || 0;
+function simEV(slots) { return slots.reduce((t, sl) => t + sl.reduce((a, [p, pool, rev]) => a + (pool.length ? p * pool.reduce((x, c) => x + simPrice(c, rev), 0) / pool.length : 0), 0), 0); }
+function simOpen(slots) {
+  return slots.map(sl => { let r = Math.random(), pick = sl[sl.length - 1];
+    for (const o of sl) { if (r < o[0]) { pick = o; break; } r -= o[0]; }
+    const [, pool, rev, kind] = pick; if (!pool.length) return null;
+    const c = pool[Math.floor(Math.random() * pool.length)];
+    return { c, rev, kind, v: simPrice(c, rev), hit: !['Common', 'Uncommon', 'Rare', 'Reverse'].includes(kind) }; }).filter(Boolean);
+}
+let SIM = null;
+function viewSimulador(setId) {
+  if (!setId) {
+    const sets = q(`SELECT s.set_id, s.release_date, ${ABBR()} abbr, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) name FROM sets s
+      WHERE s.lang = 'es' AND s.release_date >= ? AND EXISTS (SELECT 1 FROM cards c WHERE c.set_id = s.set_id AND c.rarity = 'Common') ORDER BY s.release_date DESC`, [SIM_MIN_DATE]);
+    $view.innerHTML = `<div class="stack"><div class="row"><a href="#/more" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Simulador de sobres</h1></div>
+      <p class="muted">Abre sobres de mentira con las probabilidades reales aproximadas y mira qué sacarías y cuánto valdría. Elige un set:</p>
+      <div class="card list">${sets.map(r => `<a class="item" href="#/simulador/${encodeURIComponent(r.set_id)}"><div class="col" style="flex:1;min-width:0"><b class="ell">${esc(r.name)}</b><span class="muted">${esc((r.release_date || '').slice(0, 4))}</span></div>${abbrTag(r.abbr)}</a>`).join('')}</div></div>`;
+    return;
+  }
+  const P = simPools(setId);
+  if (!P || !(P.by.Common || []).length || (P.s.release_date || '') < SIM_MIN_DATE) {
+    $view.innerHTML = `<div class="stack"><div class="row"><a href="javascript:history.back()" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Simulador de sobres</h1></div>
+      <p class="muted">Solo funciona con sets de Escarlata y Púrpura en adelante (desde 2023): los sobres antiguos tienen otra estructura y no hay datos fiables.</p><a class="btn sec" href="#/simulador">Elegir otro set</a></div>`;
+    return;
+  }
+  const slots = simSlots(P), ev = simEV(slots);
+  if (!SIM || SIM.set !== setId) SIM = { set: setId, n: 0, spent: 0, got: 0, hits: {}, best: null, last: [], packPrice: +lsGet('sim_pack_' + setId, '') || P.pack || 5 };
+  const draw = (animate) => {
+    const pp = SIM.packPrice, bal = SIM.got - SIM.spent, evb = ev - pp;
+    $view.innerHTML = `<div class="stack"><div class="row"><a href="javascript:history.back()" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Simulador</h1></div>
+      <div class="card col" style="gap:8px"><b style="font-size:18px">${esc(P.s.name)}</b>
+        <div class="row" style="gap:10px;align-items:center"><label class="f" style="flex:0 0 auto">Precio del sobre (€)<input id="simpp" type="text" inputmode="decimal" value="${String(pp).replace('.', ',')}" style="width:110px"></label>${P.pack ? `<span class="muted" style="font-size:13px">Sobre suelto en Cardmarket: ${eur(P.pack)}</span>` : ''}</div>
+        <span>De media un sobre te da <b>${eur(ev)}</b> en cartas: ${evb >= 0 ? `<b class="up">ganas ${eur(evb)}</b>` : `<b class="down">pierdes ${eur(-evb)}</b>`} por sobre.</span>
+        ${(() => { const R = simRates(P.s.release_date), odd = Object.keys(P.by).filter(r => !SIM_BASE.has(r) && !R.hit.some(h => h[0] === r) && !R.rare.some(h => h[0] === r));
+          return odd.length ? `<span style="font-size:13px;color:var(--warn,#E3B341)">Este set tiene rarezas especiales sin datos de apertura (${odd.map(esc).join(', ')}): para ellas uso una estimación, así que tómalo como orientativo.</span>` : ''; })()}
+        <span class="muted" style="font-size:12.5px">Valor a precio de hoy de cada carta en Cardmarket. Probabilidades aproximadas, sacadas de miles de aperturas públicas: cada set varía un poco.</span></div>
+      <div class="row" style="gap:8px"><button class="btn" data-sim="1" style="flex:1">Abrir 1 sobre</button><button class="btn sec" data-sim="10">10</button><button class="btn sec" data-sim="36">Caja (36)</button></div>
+      ${SIM.n ? `<div class="card col" style="gap:6px"><div class="between"><b>${SIM.n} ${SIM.n === 1 ? 'sobre abierto' : 'sobres abiertos'}</b><button class="linkbtn" id="simreset">Empezar de cero</button></div>
+        <div class="row" style="gap:16px;flex-wrap:wrap"><span>Gastado <b>${eur(SIM.spent)}</b></span><span>Sacado <b>${eur(SIM.got)}</b></span><span class="${bal >= 0 ? 'up' : 'down'}"><b>${bal >= 0 ? '+' : '−'}${eur(Math.abs(bal))}</b></span></div>
+        ${Object.keys(SIM.hits).length ? `<span class="muted">${Object.entries(SIM.hits).map(([k, n]) => `${n}× ${esc(simRar(k))}`).join(' · ')}</span>` : ''}
+        ${SIM.best ? `<span>Tu mejor carta: <a href="#/card/${encodeURIComponent(SIM.best.c.card_id)}"><b>${esc(SIM.best.c.name)}</b></a>${SIM.best.rev ? ' (reverse)' : ''} · ${eur(SIM.best.v)}</span>` : ''}</div>` : ''}
+      ${SIM.last.length ? `<h2>${SIM.lastN > 1 ? `Último sobre de ${SIM.lastN}` : 'Tu sobre'} · ${eur(SIM.last.reduce((a, x) => a + x.v, 0))}</h2>
+        <div class="simgrid">${SIM.last.map((x, i) => `<a class="simc ${x.hit ? 'hit' : ''} ${x.rev ? 'rev' : ''} ${animate ? 'simin' : ''}" style="--d:${i * 90}ms" href="#/card/${encodeURIComponent(x.c.card_id)}">
+          ${cardImg(x.c, 'low', '', x.c.name)}<span class="simn">${esc(x.c.name)}</span><span class="simr">${x.rev ? 'Reverse · ' : ''}${esc(simRar(x.c.rarity))}</span><b>${eur(x.v)}</b></a>`).join('')}</div>` : ''}
+      ${SIM.bigHits && SIM.bigHits.length ? `<h2>Lo mejor que has sacado</h2><div class="card list">${SIM.bigHits.slice(0, 8).map(x => `<a class="item" href="#/card/${encodeURIComponent(x.c.card_id)}"><div class="col" style="flex:1;min-width:0"><b class="ell">${esc(x.c.name)}</b><span class="muted">${esc(simRar(x.c.rarity))}${x.rev ? ' · reverse' : ''}</span></div><b>${eur(x.v)}</b></a>`).join('')}</div>` : ''}
+    </div>`;
+    $view.querySelectorAll('[data-sim]').forEach(b => b.onclick = () => {
+      const k = +b.dataset.sim; let last = [];
+      for (let i = 0; i < k; i++) { last = simOpen(slots); SIM.n++; SIM.spent += SIM.packPrice;
+        last.forEach(x => { SIM.got += x.v; if (x.hit) SIM.hits[x.kind] = (SIM.hits[x.kind] || 0) + 1; if (!SIM.best || x.v > SIM.best.v) SIM.best = x;
+          if (x.hit || x.v >= 5) { (SIM.bigHits ||= []).push(x); } }); }
+      (SIM.bigHits ||= []).sort((a, b) => b.v - a.v); SIM.bigHits = SIM.bigHits.slice(0, 20);
+      SIM.last = last; SIM.lastN = k; draw(true);
+      const g = $view.querySelector('.simgrid'); if (g) g.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const rs = document.getElementById('simreset'); if (rs) rs.onclick = () => { SIM = null; viewSimulador(setId); };
+    document.getElementById('simpp').onchange = ev2 => { const v = parseNum(ev2.target.value); if (v != null && v > 0) { SIM.packPrice = v; lsSet('sim_pack_' + setId, String(v)); } draw(false); };
+  };
+  draw(false);
+}
 /* ---------- lista de faltas para imprimir o llevar a la feria ---------- */
 function viewMissing(setId) {
   const s = q('SELECT set_id, COALESCE(name_es,name_en,name_ja,name_local) n, card_count FROM sets WHERE set_id=?', [setId])[0]; if (!s) { $view.innerHTML = '<p>Set no encontrado.</p>'; return; }
@@ -2762,6 +2875,7 @@ function viewMore() {
       ${grow('#/stats', 'stats', '#7C5CFA', 'Números y valor', 'Estadísticas, rentabilidad e informe en PDF')}
       ${grow('#/sealed', 'box', '#C79A3A', 'Sellado', pl(n('sealed'), 'producto', 'productos'))}
       ${grow('#/illustrators', 'brush', '#E0752B', 'Ilustradores', pl(n('illustrators'), 'colección que sigues', 'colecciones que sigues'))}
+      ${grow('#/simulador', 'sparkle', '#9B59D0', 'Simulador de sobres', 'Abre sobres de mentira y mira qué sacas')}
       ${grow('#/aperturas', 'present', '#E0752B', 'Aperturas', pl((COL.openings || []).length, 'apertura apuntada', 'aperturas apuntadas'))}
       ${grow('#/metas', 'sparkle', '#8C6BF2', 'Metas del año', pl((COL.goals || []).length, 'meta', 'metas'))}
       ${grow('#/show', 'binder', '#2F9BF0', 'Enseñar colección', 'Tus archivadores a pantalla completa')}</div></div>
@@ -3132,7 +3246,7 @@ function route() {
   ordenAuto();
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   const [, a, b] = h.split('/');
-  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', centrado: 'sets', widget: 'more', faltas: 'sets' }[a || ''] || 'home';
+  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more' }[a || ''] || 'home';
   $tabs.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.t === tab));
   window.scrollTo(0, 0);
   $view.classList.remove('vin'); void $view.offsetWidth; $view.classList.add('vin');   // entrada suave de cada pantalla
@@ -3168,6 +3282,7 @@ function route() {
     else if (a === 'centrado') viewCentering(b);
     else if (a === 'widget') viewWidget();
     else if (a === 'faltas') viewMissing(b);
+    else if (a === 'simulador') viewSimulador(b ? decodeURIComponent(b) : null);
     else if (a === 'envios') viewEnvios();
     else if (a === 'sealeditem') viewSealedItem(b);
     else if (a === 'sell') viewSell();
