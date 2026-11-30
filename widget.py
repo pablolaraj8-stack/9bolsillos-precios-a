@@ -30,22 +30,33 @@ def main():
         tok = d.get('widgetToken')
         if not tok or not re.fullmatch(r'[0-9a-f]{32}', tok):
             continue
-        items = []   # (cm, reverse, unidades)
-        for e in (d.get('cards') or {}).values():
+        manual = {k: v for k, v in (d.get('manual') or {}).items() if isinstance(v, (int, float)) and v > 0}
+        items = []   # (cm, reverse, unidades, precio a mano si Cardmarket no da precio)
+        fijo = 0.0   # cartas sin producto de Cardmarket pero con precio puesto a mano
+        for cid, e in (d.get('cards') or {}).items():
+            qn = len(e.get('copies') or []) or e.get('qty') or 1
             if e.get('cm'):
-                items.append((e['cm'], 'rev' in (e.get('variant') or '').lower(), len(e.get('copies') or []) or e.get('qty') or 1))
+                items.append((e['cm'], 'rev' in (e.get('variant') or '').lower(), qn, manual.get(cid)))
+            elif cid in manual:
+                fijo += manual[cid] * qn
         for cm, e in (d.get('sealed') or {}).items():
-            items.append((int(cm), False, e.get('qty') or 1))
+            items.append((int(cm), False, e.get('qty') or 1, None))
         for cm, e in (d.get('extra') or {}).items():
-            items.append((int(cm), False, (e or {}).get('qty') or 1))
+            qn = (e or {}).get('qty') or 1
+            if int(cm) > 0:
+                items.append((int(cm), False, qn, manual.get('x:' + str(cm))))
+            elif 'x:' + str(cm) in manual:
+                fijo += manual['x:' + str(cm)] * qn
         serie = []
         for day in days:
-            tot = 0.0
-            for cm, rev, qn in items:
+            tot = fijo
+            for cm, rev, qn, man in items:
                 r = db.execute('SELECT trend_c, trend_holo_c FROM history WHERE cm_product_id=? AND day=?', (cm, day)).fetchone()
-                if r:
-                    v = r[1] if rev and r[1] is not None else r[0]
-                    tot += (v or 0) / 100 * qn
+                v = (r[1] if rev and r[1] is not None else r[0]) if r else None
+                if v is not None:
+                    tot += v / 100 * qn
+                elif man:
+                    tot += man * qn
             serie.append(round(tot, 2))
         if not serie:
             continue

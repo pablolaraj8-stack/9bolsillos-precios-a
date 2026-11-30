@@ -469,8 +469,8 @@ function viewHome() {
   if (mids.length) { const mv = variantsOf(mids); mids.forEach(id => { uniqVariants(mv[id]).forEach(v => { if (COL.master[id][vkey(v)]) { const p = vPrice(v); if (p != null) { total += p; regions[id] === 'asia' ? jpV += p : intV += p; } } }); }); }
   // Cartas extra vía Cardmarket (japonesas que faltan en la base de datos)
   const xids = Object.keys(COL.extra || {}).map(Number);
-  if (HAS_EXTRA && xids.length) q(`SELECT cm_product_id, trend, avg30, low FROM prices WHERE cm_product_id IN (${xids.map(() => '?').join(',')})`, xids)
-    .forEach(r => { const p = rPrice(r); if (p != null) { const v = p * (COL.extra[r.cm_product_id].qty || 1); total += v; jpV += v; } });
+  { const xp = {}; if (HAS_EXTRA && xids.length) q(`SELECT cm_product_id, trend, avg30, low FROM prices WHERE cm_product_id IN (${xids.map(() => '?').join(',')})`, xids).forEach(r => xp[r.cm_product_id] = rPrice(r));
+    xids.forEach(x => { const p = xp[x] ?? manualOf('x:' + x); if (p != null) { const v = p * (COL.extra[x].qty || 1); total += v; jpV += v; } }); }
   xids.forEach(x => n += (COL.extra[x].qty || 1));
   total += sealedV;
 
@@ -1082,7 +1082,7 @@ function ordenData(ord) {
   E.forEach(e => { const r = e.id && info[e.id]; if (e.id && !r) delete e.id; if (r) { e.set_id = r.set_id; e.image_base = r.image_base; e.card_id = r.card_id; } e.pr = e.cm ? pr[e.cm] : null; });
   return { E, vmap };
 }
-function ordenPrice(name, e, vmap) { if (e.id) return COL.cards[e.id] ? ownPrice(e.id, vmap[e.id]) : cheapest(vmap[e.id], e.id); if (!e.cm) return null; const r = realOf(e.cm); return realFresh(r) ? r.p : rPrice(e.pr); }
+function ordenPrice(name, e, vmap) { if (e.id) return COL.cards[e.id] ? ownPrice(e.id, vmap[e.id]) : cheapest(vmap[e.id], e.id); const m = manualOf(ordenKey(name, e)); if (!e.cm) return m; const r = realOf(e.cm), p = realFresh(r) ? r.p : rPrice(e.pr); return p != null ? p : m; }
 const ordenImgKey = (name, e) => 'orden:' + name.toLowerCase() + ':' + e.o;
 function ordenImg(e, cls = '', name = '') { const mine = name && CUSTOM_IMG[ordenImgKey(name, e)]; if (mine) return `<img ${cls ? `class="${cls}"` : ''} loading="lazy" alt="${esc(e.n)}" src="${esc(mine)}">`; return e.id ? cardImg(e, cls ? 'high' : 'low', cls, e.n) : e.img ? `<img ${cls ? `class="${cls}"` : ''} loading="lazy" alt="${esc(e.n)}" src="${esc((window.ORDEN_IMGS || {})[e.img] || ORDEN_IMG + e.img)}" onerror="this.remove()">` : ''; }
 function viewOrden(name, ord) {
@@ -1142,16 +1142,26 @@ function viewOrdenCard(key, o) {
   const cmUrl = e.cm ? cmProductLink(e.cm, 'asia') : e.id ? cmLink(null, { card_id: e.id, name: e.n }) : toSafari('https://www.cardmarket.com/es/Pokemon/Products/Singles?searchString=' + encodeURIComponent(e.n));
   const dex = (q(`SELECT dex_id FROM cards WHERE dex_id IS NOT NULL AND (name_en = ? OR name_en = ?) LIMIT 1`, [e.n, e.n.replace(/^(Dark|Light|Janine's) /, '')])[0] || {}).dex_id;
   const nav = cardNav(location.hash, null, null);
-  const paint = () => { const has = ordenOwned(name, e), p = ordenPrice(name, e, vmap);
+  const okey = ordenKey(name, e), mkey = e.id ? e.id : okey;
+  const ent = () => e.id ? COL.cards[e.id] : COL.extra[okey.slice(2)];
+  const paint = () => { const has = ordenOwned(name, e), p = ordenPrice(name, e, vmap), man = manualOf(mkey);
+    const cmP = man != null && p === man ? null : p;
+    const cp0 = has ? (e.id ? (copiesOf(e.id)[0] || {}) : ent()) : null, ncp = e.id && has ? copiesOf(e.id).length : 1;
     $view.innerHTML = `<div class="stack cardpage"><div class="grabber" aria-hidden="true"></div>
       <div class="row"><a href="#/illustrator/${encodeURIComponent(name)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(name)} · #${e.o} de ${E.length}</span></div>
       <div class="cardhero">${ordenImg(e, 'hero', name) || `<div class="hero" style="display:flex;align-items:center;justify-content:center;padding:12px;text-align:center">${esc(e.n)}<br>Sin foto</div>`}
         <h1>${esc(e.n)}</h1><span class="muted">${esc(e.s)} · ${esc(e.no)} · ${esc(e.d)}</span>
-        ${p != null ? `<div class="big">${eur(p)}</div>${realFresh(realOf(e.cm)) ? `<span class="realtag">✓ ${esc(realLabel(realOf(e.cm)))}</span>` : `<span class="muted">${PRICE_LABEL()}</span>`}` : `<span class="muted">${e.cm ? 'Sin precio hoy en Cardmarket' : 'Sin precio: no está enlazada con Cardmarket'}</span>`}
+        ${cmP != null ? `<div class="big">${eur(p)}</div>${realFresh(realOf(e.cm)) ? `<span class="realtag">✓ ${esc(realLabel(realOf(e.cm)))}</span>` : `<span class="muted">${PRICE_LABEL()}</span>`}`
+          : man != null ? `<div class="big">${eur(man)}</div><span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
+          : `<span class="muted">${e.cm ? 'Sin precio hoy en Cardmarket' : 'Sin precio: no está enlazada con Cardmarket'}</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`}
         <div class="actions"><a class="btn cmbtn" id="ocmgo" target="_blank" rel="noopener" href="${esc(cmUrl)}">Ver en Cardmarket ${ico('external', 17)}</a>
           ${e.cm ? `<button class="iconbtn lg" id="orealset" aria-label="Precio real">${ico('pencil', 20)}</button>` : ''}</div>
         ${e.note ? `<span class="muted" style="color:var(--down)">${esc(e.note)}</span>` : ''}
         <span class="meta">${ico('binder', 16)}${spotTxt(binderSpot('orden:' + name, E.indexOf(e)))}</span>
+        ${has ? `<div class="copy" style="width:100%;max-width:340px;justify-content:center"><label class="f">Estado<select id="ocond">${CONDS.map(c => `<option ${c === (cp0.cond || 'NM') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <label class="f">Pagaste (€)<input type="number" step="0.01" min="0" id="obuy" value="${cp0.buy ?? ''}" style="width:110px"></label></div>
+          ${ncp > 1 ? `<a class="pill" href="#/card/${encodeURIComponent(e.id)}" style="font-size:13px">Tienes ${ncp} copias: editarlas una a una</a>` : ''}
+          ${cp0.buy != null && p != null ? (() => { const d = p - cp0.buy; return `<span class="${d >= 0 ? 'up' : 'down'}" style="font-weight:700">${d >= 0 ? '+' : '−'}${eur(Math.abs(d))}${cp0.buy ? ` (${pct(d / cp0.buy * 100)})` : ''} sobre lo que pagaste</span>`; })() : ''}` : ''}
         <button class="btn ${has ? 'warn' : ''}" id="stog" style="width:100%;max-width:340px">${has ? 'Quitar de la colección' : '＋ La tengo'}</button>
         <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:center"><label class="pill" style="display:flex;align-items:center;cursor:pointer;font-size:13px">${CUSTOM_IMG[ik] ? 'Cambiar foto' : 'Poner mi foto'}<input type="file" id="oimg" accept="image/*" hidden></label>
           <button class="pill" id="ourl" style="font-size:13px">Enlace</button>${CUSTOM_IMG[ik] ? '<button class="pill" id="odel" style="font-size:13px">Quitar</button>' : ''}</div></div>
@@ -1162,6 +1172,11 @@ function viewOrdenCard(key, o) {
     document.getElementById('ourl').onclick = async () => { const u = prompt('Pega el enlace de una imagen de la carta (https://…)'); if (u && /^https:\/\//.test(u.trim())) await setImg(u.trim()); };
     const od = document.getElementById('odel'); if (od) od.onclick = async () => { delete CUSTOM_IMG[ik]; await idbDel('img:' + ik); imgsDirty = true; saveCol(); paint(); };
     document.getElementById('stog').onclick = () => { ordenToggle(name, e, vmap); paint(); };
+    const mps = document.getElementById('mpset'); if (mps) mps.onclick = () => manualSheet(mkey, paint);
+    const putCopy = (k, v) => { if (e.id) { const en = COL.cards[e.id], cps = copiesOf(e.id).map(x => Object.assign({}, x)); cps[0][k] = v; en.copies = cps; en.qty = cps.length; if (k === 'buy') en.buy = v; }
+      else ent()[k] = v; saveCol(); };
+    const oc = document.getElementById('ocond'); if (oc) oc.onchange = () => { putCopy('cond', oc.value); toast('Guardado'); };
+    const ob = document.getElementById('obuy'); if (ob) ob.onchange = () => { const v = parseNum(ob.value); putCopy('buy', v != null && v >= 0 ? v : null); setTimeout(paint, 0); };
     const ors = document.getElementById('orealset'); if (ors) ors.onclick = () => askRealPrice(e.cm, false, 'JP', paint);
     const ocg = document.getElementById('ocmgo'); if (ocg && e.cm) ocg.addEventListener('click', () => armAskReal(e.cm, false, 'JP'));
   };
@@ -2119,7 +2134,8 @@ function viewProfit() {
   let vCards = 0, vKom = 0;
   ids.forEach(id => { const p = ownPrice(id, vm[id]); if (p == null) return; const v = cardValue(id, p); if (kom.has(id)) vKom += v; else vCards += v; });
   const xids = Object.keys(COL.extra || {}).map(Number);
-  if (xids.length) q(`SELECT cm_product_id, trend, avg30, low FROM prices WHERE cm_product_id IN (${xids.map(() => '?').join(',')})`, xids).forEach(r => { const p = rPrice(r); if (p != null) vKom += p * (COL.extra[r.cm_product_id].qty || 1); });
+  { const xp = {}; if (xids.length) q(`SELECT cm_product_id, trend, avg30, low FROM prices WHERE cm_product_id IN (${xids.map(() => '?').join(',')})`, xids).forEach(r => xp[r.cm_product_id] = rPrice(r));
+    xids.forEach(x => { const p = xp[x] ?? manualOf('x:' + x); if (p != null) vKom += p * (COL.extra[x].qty || 1); }); }
   const sids = Object.keys(COL.sealed || {}).map(Number), si = sealedPrices(sids);
   let vSealed = 0; sids.forEach(id => { const p = si[id] && rPrice(si[id]); if (p != null) vSealed += p * (COL.sealed[id].qty || 1); });
   const value = vCards + vKom + vSealed, gain = value - spent;
