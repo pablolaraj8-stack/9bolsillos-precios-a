@@ -2881,18 +2881,42 @@ function wireSearchHome() {
   const c = document.getElementById('rclear'); if (c) c.onclick = () => { try { localStorage.removeItem('9b.recent'); } catch (e) {} document.getElementById('res').innerHTML = searchHome(); wireSearchHome(); };
 }
 function viewSearch() {
-  $view.innerHTML = `<div class="stack"><h1>Buscar</h1><div class="searchbox">${ico('search', 18)}<input type="search" id="s" placeholder="Nombre de la carta (español, inglés o japonés)" value="${esc(searchQ)}" autocomplete="off"></div><div id="res"></div></div>`;
+  $view.innerHTML = `<div class="stack"><h1>Buscar</h1><div class="searchbox">${ico('search', 18)}<input type="search" id="s" placeholder="Nombre o siglas del set (p. ej. CRI 57)" value="${esc(searchQ)}" autocomplete="off"></div><div id="res"></div></div>`;
   const inp = document.getElementById('s');
   let t = null;
   const run = () => {
     searchQ = inp.value.trim();
     if (searchQ.length < 2) { document.getElementById('res').innerHTML = searchHome(); wireSearchHome(); return; }
     saveRecent(searchQ);
+    const SEL = `SELECT c.card_id, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.rarity, c.image_base, s.region, s.release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
+      FROM cards c JOIN sets s USING(set_id)`;
+    // Siglas del set: "CRI", "CRI 57", "CRI057", "57 CRI", "pikachu CRI"
+    let setHits = [], rows = null;
+    if (ABBR() !== 'NULL') {
+      const toks = searchQ.split(/\s+/).flatMap(t => { const m = t.match(/^([A-Za-z][A-Za-z0-9]{1,4}?)(\d{1,3})$/); return m && !/^\d/.test(t) && m[1].length >= 2 ? [t, m[1], m[2]] : [t]; });
+      for (const t of toks) {
+        if (!/^[A-Za-z0-9]{2,5}$/.test(t) || /^\d+$/.test(t)) continue;
+        const hits = q(`SELECT s.set_id, s.lang, s.abbr, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) name, s.release_date,
+          (SELECT COUNT(*) FROM cards c WHERE c.set_id = s.set_id) n FROM sets s WHERE UPPER(s.abbr) = ? ORDER BY s.lang = 'es' DESC, s.release_date DESC`, [t.toUpperCase()]);
+        if (!hits.length) continue;
+        setHits = hits;
+        const rest = searchQ.split(/\s+/).filter(x => x.toUpperCase() !== t.toUpperCase()).map(x => x.toUpperCase().startsWith(t.toUpperCase()) ? x.slice(t.length) : x).filter(Boolean);
+        const num = rest.find(x => /^\d{1,3}(\/\d+)?$/.test(x)), txt = rest.filter(x => x !== num).join(' ');
+        const ids = hits.map(h => h.set_id), ph = ids.map(() => '?').join(',');
+        if (num || txt) {
+          const w = [`c.set_id IN (${ph})`], a = ids.slice();
+          if (num) { w.push('CAST(c.local_id AS INTEGER) = ?'); a.push(parseInt(num, 10)); }
+          if (txt) { w.push('(c.name_es LIKE ? OR c.name_en LIKE ? OR c.name_ja LIKE ?)'); a.push('%' + txt + '%', '%' + txt + '%', '%' + txt + '%'); }
+          rows = q(`${SEL} WHERE ${w.join(' AND ')} ORDER BY s.lang = 'es' DESC, CAST(c.local_id AS INTEGER) LIMIT 80`, a);
+        } else rows = null;   // solo siglas: el set arriba y, debajo, cartas con ese nombre (p. ej. "mew" es también 151)
+        break;
+      }
+    }
     const like = '%' + searchQ + '%';
-    const rows = q(`SELECT c.card_id, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.rarity, c.image_base, s.region, s.release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
-      FROM cards c JOIN sets s USING(set_id) WHERE c.name_es LIKE ? OR c.name_en LIKE ? OR c.name_ja LIKE ? ORDER BY s.release_date DESC LIMIT 80`, [like, like, like]);
+    if (rows === null) rows = q(`${SEL} WHERE c.name_es LIKE ? OR c.name_en LIKE ? OR c.name_ja LIKE ? ORDER BY s.release_date DESC LIMIT 80`, [like, like, like]);
+    const setsHtml = setHits.length ? `<div class="list" style="margin-bottom:12px">${setHits.map(h => `<a class="item" href="#/set/${encodeURIComponent(h.set_id)}"><div class="col" style="flex:1;min-width:0"><b class="ell">${esc(h.name)}</b><span class="muted">${h.lang === 'es' ? 'Español' : h.lang === 'ja' ? 'Japonés' : 'Inglés'} · ${h.n} cartas${h.release_date ? ' · ' + esc(h.release_date.slice(0, 4)) : ''}</span></div>${abbrTag(h.abbr)}</a>`).join('')}</div>` : '';
     const vm = variantsOf(rows.map(r => r.card_id));
-    document.getElementById('res').innerHTML = (rows.length ? '<div class="list">' : '') + rows.map(r => `<a class="item" href="#/card/${encodeURIComponent(r.card_id)}">${img(r.image_base, 'thumb', '', r.card_id)}<div class="col" style="flex:1"><b>${esc(r.name)} ${COL.cards[r.card_id] ? '<span class="up">✓</span>' : ''}</b><span class="muted">${esc(r.set_name)} · ${esc(r.local_id)} · ${esc(r.rarity || '')}${r.region === 'asia' ? ' · JP' : ''}</span></div><b>${eur(cheapest(vm[r.card_id], r.card_id))}</b></a>`).join('') + (rows.length ? '</div>' : '<p class="muted">Sin resultados.</p>');
+    document.getElementById('res').innerHTML = setsHtml + (rows.length ? '<div class="list">' : '') + rows.map(r => `<a class="item" href="#/card/${encodeURIComponent(r.card_id)}">${img(r.image_base, 'thumb', '', r.card_id)}<div class="col" style="flex:1"><b>${esc(r.name)} ${COL.cards[r.card_id] ? '<span class="up">✓</span>' : ''}</b><span class="muted">${esc(r.set_name)} · ${esc(r.local_id)}${r.rarity && r.rarity !== 'None' ? ' · ' + esc(r.rarity) : ''}${r.region === 'asia' ? ' · JP' : ''}</span></div><b>${eur(cheapest(vm[r.card_id], r.card_id))}</b></a>`).join('') + (rows.length ? '</div>' : setHits.length ? '' : '<p class="muted">Sin resultados.</p>');
   };
   inp.oninput = () => { clearTimeout(t); t = setTimeout(run, 200); };
   run();
