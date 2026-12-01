@@ -120,6 +120,10 @@ body.showmode nav.tabs,body.showmode header{display:none}body.showmode{backgroun
 .tile .pr{font-size:12px;color:var(--tx2)}
 .tile .own{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:15px;border:none;display:flex;align-items:center;justify-content:center;font-weight:800;cursor:pointer;z-index:2}
 .tile.has .own{background:var(--up);color:var(--bg)}
+.tile.want .img{outline:2px solid rgba(232,90,90,.75);outline-offset:-2px;background:rgba(232,90,90,.16)}
+.tile.want .img img{filter:grayscale(.4) sepia(.35) hue-rotate(-30deg) saturate(1.6);opacity:.6}
+.tile.want .nm{color:#F08A8A}
+.tile .wantb{position:absolute;left:6px;top:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;background:rgba(214,64,64,.9);pointer-events:none}
 .tile.miss .own{background:rgba(14,17,22,.85);color:var(--tx2);border:1px solid #39404B}
 .bar{height:8px;border-radius:4px;background:#262C36;overflow:hidden}.bar>div{height:100%;background:var(--up)}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}th{color:var(--tx3);font-weight:600}
