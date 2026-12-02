@@ -124,6 +124,9 @@ body.showmode nav.tabs,body.showmode header{display:none}body.showmode{backgroun
 .tile.want .img img{filter:grayscale(.4) sepia(.35) hue-rotate(-30deg) saturate(1.6);opacity:.6}
 .tile.want .nm{color:#F08A8A}
 .tile .wantb{position:absolute;left:6px;top:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;background:rgba(214,64,64,.9);pointer-events:none}
+.tile.nopick .img img{opacity:.18}.tile.nopick .img{outline:2px dashed #2b313a}.tile.nopick .nm,.tile.nopick .pr{color:var(--tx3)}
+.tile .pickb{position:absolute;left:6px;bottom:6px;z-index:3;width:30px;height:30px;border-radius:15px;border:1px solid #5a4a1c;background:rgba(14,17,22,.85);color:#E3B341;font-size:16px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.tile .pickb.on{background:#E3B341;color:#14110a;border-color:#E3B341}.tile .pickb[disabled]{cursor:default;opacity:1}
 .tile.miss .own{background:rgba(14,17,22,.85);color:var(--tx2);border:1px solid #39404B}
 .bar{height:8px;border-radius:4px;background:#262C36;overflow:hidden}.bar>div{height:100%;background:var(--up)}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}th{color:var(--tx3);font-weight:600}
