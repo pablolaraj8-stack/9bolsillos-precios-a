@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 
 
 def api(method, path, body=None, prefer=None):
-    url = os.environ['SUPABASE_URL'].rstrip('/') + '/rest/v1/' + path
-    h = {'apikey': os.environ['SUPABASE_SECRET_KEY'], 'Content-Type': 'application/json'}
+    url = os.environ['SUPABASE_URL'].strip().rstrip('/') + '/rest/v1/' + path   # strip: un salto de línea al pegar el secreto rompía la URL
+    h = {'apikey': os.environ['SUPABASE_SECRET_KEY'].strip(), 'Content-Type': 'application/json'}
     if prefer:
         h['Prefer'] = prefer
     req = urllib.request.Request(url, method=method, headers=h,
