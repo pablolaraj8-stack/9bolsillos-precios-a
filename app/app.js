@@ -2367,6 +2367,92 @@ function viewWidget() {
   document.getElementById('wnew').onclick = () => { if (!confirm('El widget que tengas puesto dejará de funcionar hasta que pegues el código nuevo. ¿Seguir?')) return; delete COL.widgetToken; saveCol(); viewWidget(); };
 }
 
+/* ---------- galería de raras elegidas (★) y etiquetas para los álbumes ---------- */
+// Objetivo de un set en modo base: cuántas cartas hay y cuántas tienes (numeración + raras elegidas)
+function goalProgress(setId) {
+  const s = q(`SELECT set_id, card_count, release_date, ${ABBR()} abbr, COALESCE(name_es,name_en,name_ja,name_local) name,
+    (SELECT image_base FROM cards c WHERE c.set_id = s.set_id LIMIT 1) ib FROM sets s WHERE set_id = ?`, [setId])[0];
+  if (!s) return null;
+  const cards = q(`SELECT c.card_id, c.set_id, c.local_id, (c.name_es IS NULL AND st.lang='es' AND st.release_date >= '2019') no_es FROM cards c JOIN sets st USING(set_id) WHERE c.set_id = ?`, [setId]).filter(c => !hiddenCard(c));
+  const cc = s.card_count || 0, base = cards.filter(c => isBaseCard(c, cc)), extra = cards.filter(c => !isBaseCard(c, cc) && inGoal(c, cc));
+  const has = c => !!COL.cards[c.card_id];
+  const nums = base.map(c => parseInt(c.local_id, 10)).filter(n => !isNaN(n));
+  return Object.assign(s, { nb: base.length, bh: base.filter(has).length, xg: extra.length, xh: extra.filter(has).length,
+    n: base.length + extra.length, lo: nums.length ? Math.min(...nums) : null, hi: cc || (nums.length ? Math.max(...nums) : null) });
+}
+const pad3 = n => String(n).padStart(3, '0');
+
+let PK_F = 'all';
+function viewPicks() {
+  const ids = [...new Set(Object.keys(COL.picks || {}).concat(Object.keys(COL.cards)))];
+  let rows = [];
+  for (let i = 0; i < ids.length; i += 400) { const ch = ids.slice(i, i + 400);
+    rows = rows.concat(q(`SELECT c.card_id, c.set_id, c.local_id, c.rarity, c.image_base, ${NAME} name, s.card_count, s.lang, ${ABBR()} abbr,
+      COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${ch.map(() => '?').join(',')})`, ch)); }
+  rows = rows.filter(c => c.lang === 'es' && !isBaseCard(c, c.card_count || 0) && (isPick(c.card_id) || COL.cards[c.card_id]));
+  const vm = variantsOf(rows.map(c => c.card_id));
+  rows.forEach(c => { c.has = !!COL.cards[c.card_id]; c.p = (c.has ? ownPrice(c.card_id, vm[c.card_id]) : cheapest(baseVs(vm[c.card_id]), c.card_id)) || 0; });
+  rows.sort((a, b) => b.p - a.p);
+  const have = rows.filter(c => c.has), miss = rows.filter(c => !c.has);
+  const sum = l => l.reduce((t, c) => t + c.p, 0);
+  const list = PK_F === 'have' ? have : PK_F === 'miss' ? miss : rows;
+  $view.innerHTML = `<div class="stack"><div class="row"><a href="#/more" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Mis raras ★</h1></div>
+    <div class="card col" style="gap:8px">
+      <div class="between"><b>Tienes ${have.length} de ${rows.length}</b><b class="up" style="font-size:22px">${rows.length ? Math.round(have.length / rows.length * 100) : 0} %</b></div>
+      <div class="bar"><div style="width:${rows.length ? have.length / rows.length * 100 : 0}%"></div></div>
+      <div class="between muted" style="flex-wrap:wrap"><span>Valen <b style="color:var(--tx)">${eur(sum(have))}</b></span><span>Te faltan por <b style="color:var(--tx)">${eur(sum(miss))}</b></span></div>
+      <span class="muted" style="font-size:13px">Las cartas de fuera de la numeración que has marcado con ★ en tus sets (o que ya tienes). Ordenadas de más cara a más barata.</span></div>
+    <div class="toolbar"><div class="tbrow">${seg('pkf', [['all', 'Todas'], ['have', 'Tengo'], ['miss', 'Faltan']], PK_F)}</div></div>
+    ${list.length ? `<div class="grid">${list.map(c => `<div class="tile ${c.has ? 'has' : 'miss'}" data-open="${esc(c.card_id)}">
+      <div class="img"><span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || (window.IMG_FB || {})[c.card_id] ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', '')}
+        ${c.has ? '<span class="own" style="pointer-events:none">✓</span>' : `<button class="pickb on" data-unpick="${esc(c.card_id)}" aria-label="Quitar ★ de ${esc(c.name)}">★</button>`}</div>
+      <span class="num">${esc(c.abbr || c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}</span><span class="nm">${esc(c.name)}</span><span class="pr">${eur(c.p)}</span></div>`).join('')}</div>`
+      : `<p class="muted">${rows.length ? 'Nada con este filtro.' : 'Aún no has elegido raras. Entra en un set y, en «Raras del set», toca ☆ en las que te gusten.'}</p>`}</div>`;
+  $view.querySelectorAll('[data-pkf]').forEach(b => b.onclick = () => { PK_F = b.dataset.pkf; viewPicks(); });
+  $view.querySelectorAll('[data-unpick]').forEach(b => b.onclick = ev => { ev.stopPropagation(); delete (COL.picks || {})[b.dataset.unpick]; saveCol(); viewPicks(); });
+  $view.querySelectorAll('[data-open]').forEach(t => t.onclick = () => location.hash = '#/card/' + encodeURIComponent(t.dataset.open));
+}
+
+// Etiquetas: lomo y portada de cada álbum físico (uno o varios sets por álbum)
+function viewLabels() {
+  COL.albums ||= [];
+  const mine = q(`SELECT s.set_id, ${ABBR()} abbr, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) name, s.release_date FROM sets s WHERE s.lang = 'es' ORDER BY s.release_date DESC`)
+    .filter(s => Object.values(COL.cards).some(e => e.set === s.set_id) || COL.albums.some(a => a.sets.includes(s.set_id)));
+  const spineW = parseFloat(lsGet('lbl_spine', '4')) || 4, gap = parseInt(lsGet('lbl_gap', '1'), 10) || 0;
+  const albums = COL.albums.map((a, i) => {
+    let page = 1; const sets = a.sets.map(id => goalProgress(id)).filter(Boolean).map(g => {
+      const pages = Math.max(1, Math.ceil(g.n / 9)), from = page; page += pages + gap; return Object.assign(g, { from, to: from + pages - 1 }); });
+    return { i, a, sets, pages: Math.max(0, page - 1 - gap) };
+  });
+  const setLine = g => `${g.lo != null ? pad3(g.lo) : '001'}–${g.hi != null ? pad3(g.hi) : '?'}${g.xg ? ` + ${g.xg} ★` : ''}`;
+  const today = new Date().toLocaleDateString('es-ES');
+  const cover = al => `<div class="lcover"><div class="lchead"><span>Álbum ${al.i + 1}</span><span>${al.pages} páginas</span></div>
+    ${al.sets.map(g => `<div class="lcset">${setLogo(g.ib, 'lclogo', g.name, g.set_id)}
+      <div class="lcname">${esc(g.name)}${g.abbr ? ` <span class="lcabbr">${esc(g.abbr)}</span>` : ''}</div>
+      <div class="lcmeta">${esc((g.release_date || '').slice(0, 4))} · ${setLine(g)} · páginas ${g.from}–${g.to}</div>
+      <div class="lcbar"><div style="width:${g.n ? (g.bh + g.xh) / g.n * 100 : 0}%"></div></div>
+      <div class="lcmeta">Base ${g.bh}/${g.nb}${g.xg ? ` · ★ ${g.xh}/${g.xg}` : ''} · a ${today}</div></div>`).join('')}</div>`;
+  const spine = al => `<div class="lspine" style="--w:${spineW}cm"><div class="lsin">
+    ${al.sets.map(g => `<div class="lsset"><b>${esc(g.abbr || '')}</b><span>${esc(g.name)}</span><small>${setLine(g)}</small></div>`).join('<i></i>')}</div></div>`;
+  $view.innerHTML = `<div class="stack"><div class="row noprint"><a href="#/more" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Etiquetas de álbumes</h1>${albums.length ? '<button class="btn" id="lprint">Imprimir</button>' : ''}</div>
+    <div class="card col noprint" style="gap:10px"><span class="muted">Crea un álbum por cada carpeta física y elige qué sets van dentro. Te sale el lomo y la portada para imprimir y recortar.</span>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="f">Ancho del lomo (cm)<input id="lsw" type="text" inputmode="decimal" value="${String(spineW).replace('.', ',')}" style="width:90px"></label>
+      <label class="f">Páginas libres entre sets<input id="lgap" type="number" min="0" max="5" value="${gap}" style="width:90px"></label></div></div>
+    ${albums.map(al => `<div class="card col noprint" style="gap:10px"><div class="between"><b>Álbum ${al.i + 1}</b><button class="linkbtn" data-ldel="${al.i}">Borrar</button></div>
+      ${al.sets.map((g, j) => `<div class="between" style="gap:8px"><span class="ell"><b>${esc(g.name)}</b> ${abbrTag(g.abbr)} <span class="muted">· págs. ${g.from}–${g.to}</span></span><button class="pill" data-lrm="${al.i}:${j}" aria-label="Quitar ${esc(g.name)}">✕</button></div>`).join('')}
+      <label class="f">Añadir un set<select data-ladd="${al.i}"><option value="">Elegir…</option>${mine.filter(s => !al.a.sets.includes(s.set_id)).map(s => `<option value="${esc(s.set_id)}">${esc(s.name)}${s.abbr ? ' (' + esc(s.abbr) + ')' : ''}</option>`).join('')}</select></label>
+      ${al.sets.length ? `<div class="lprev">${spine(al)}${cover(al)}</div>` : ''}</div>`).join('')}
+    <button class="btn sec noprint" id="lnew">＋ Nuevo álbum</button>
+    <div class="lprint">${albums.filter(al => al.sets.length).map(al => `<div class="lpage">${spine(al)}${cover(al)}</div>`).join('')}</div></div>`;
+  const save = () => { saveCol(); viewLabels(); };
+  document.getElementById('lnew').onclick = () => { COL.albums.push({ id: Date.now(), sets: [] }); save(); };
+  $view.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { if (confirm('¿Borrar este álbum? Solo se borra la etiqueta, no tus cartas.')) { COL.albums.splice(+b.dataset.ldel, 1); save(); } });
+  $view.querySelectorAll('[data-lrm]').forEach(b => b.onclick = () => { const [i, j] = b.dataset.lrm.split(':').map(Number); COL.albums[i].sets.splice(j, 1); save(); });
+  $view.querySelectorAll('[data-ladd]').forEach(s => s.onchange = () => { if (s.value) { COL.albums[+s.dataset.ladd].sets.push(s.value); save(); } });
+  document.getElementById('lsw').onchange = e => { const v = parseNum(e.target.value); if (v > 0 && v < 15) lsSet('lbl_spine', String(v)); viewLabels(); };
+  document.getElementById('lgap').onchange = e => { lsSet('lbl_gap', String(Math.max(0, Math.min(5, parseInt(e.target.value, 10) || 0)))); viewLabels(); };
+  const pb = document.getElementById('lprint'); if (pb) pb.onclick = () => window.print();
+}
 /* ---------- simulador de sobres ---------- */
 // Probabilidades aproximadas de los sobres de Escarlata y Púrpura / Megaevolución (aperturas públicas de TCGplayer y otros).
 // Sobre de 10 cartas: 4 comunes, 3 infrecuentes, 1 reverse, 1 reverse que puede ser «hit» y 1 rara que puede mejorar.
@@ -2885,6 +2971,8 @@ const IC = {
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',
+  printer: '<path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v6.5H7z"/>',
   chev: '<path d="M9 5l7 7-7 7"/>',
 };
 const ico = (n, s = 20, extra = '') => `<svg class="ico ${extra}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ''}</svg>`;
@@ -2914,6 +3002,8 @@ function viewMore() {
       ${grow('#/stats', 'stats', '#7C5CFA', 'Números y valor', 'Estadísticas, rentabilidad e informe en PDF')}
       ${grow('#/sealed', 'box', '#C79A3A', 'Sellado', pl(n('sealed'), 'producto', 'productos'))}
       ${grow('#/illustrators', 'brush', '#E0752B', 'Ilustradores', pl(n('illustrators'), 'colección que sigues', 'colecciones que sigues'))}
+      ${grow('#/raras', 'star', '#E3B341', 'Mis raras ★', 'Las raras que has elegido de todos tus sets')}
+      ${grow('#/etiquetas', 'printer', '#4C8DF6', 'Etiquetas de álbumes', 'Lomo y portada para imprimir')}
       ${grow('#/simulador', 'sparkle', '#9B59D0', 'Simulador de sobres', 'Abre sobres de mentira y mira qué sacas')}
       ${grow('#/aperturas', 'present', '#E0752B', 'Aperturas', pl((COL.openings || []).length, 'apertura apuntada', 'aperturas apuntadas'))}
       ${grow('#/metas', 'sparkle', '#8C6BF2', 'Metas del año', pl((COL.goals || []).length, 'meta', 'metas'))}
@@ -3285,7 +3375,7 @@ function route() {
   ordenAuto();
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   const [, a, b] = h.split('/');
-  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more' }[a || ''] || 'home';
+  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', etiquetas: 'more' }[a || ''] || 'home';
   $tabs.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.t === tab));
   window.scrollTo(0, 0);
   $view.classList.remove('vin'); void $view.offsetWidth; $view.classList.add('vin');   // entrada suave de cada pantalla
@@ -3322,6 +3412,8 @@ function route() {
     else if (a === 'widget') viewWidget();
     else if (a === 'faltas') viewMissing(b);
     else if (a === 'simulador') viewSimulador(b ? decodeURIComponent(b) : null);
+    else if (a === 'raras') viewPicks();
+    else if (a === 'etiquetas') viewLabels();
     else if (a === 'envios') viewEnvios();
     else if (a === 'sealeditem') viewSealedItem(b);
     else if (a === 'sell') viewSell();
