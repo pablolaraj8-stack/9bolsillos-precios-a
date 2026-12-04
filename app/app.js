@@ -561,7 +561,11 @@ const isMasterSet = id => (COL.setMode || {})[id] === 'master';
 const SET_COUNT = {};
 const setCount = id => { if (!(id in SET_COUNT)) SET_COUNT[id] = ((q('SELECT card_count FROM sets WHERE set_id=?', [id])[0]) || {}).card_count || 0; return SET_COUNT[id]; };
 const isBaseCard = (c, count = setCount(c.set_id)) => !count || (/^\d+$/.test(c.local_id || '') && parseInt(c.local_id, 10) <= count);
-const isPick = id => !!(COL.picks || {})[id];
+// Cartas en tu lista de deseos (marcadas una a una): cuentan en tu objetivo igual que las ★
+let _WANT = { t: null, s: new Set() };
+const wantIds = () => { const t = COL.updatedAt || 0; if (_WANT.t !== t) _WANT = { t, s: new Set(Object.values(COL.alerts || {}).filter(a => a && !a.bulk && a.card).map(a => a.card)) }; return _WANT.s; };
+const isWant = id => wantIds().has(id);
+const isPick = id => !!(COL.picks || {})[id] || isWant(id);
 const inGoal = (c, count) => isBaseCard(c, count) || isPick(c.card_id) || !!COL.cards[c.card_id];
 const baseVs = vs => { const n = (vs || []).filter(v => !isRevHolo(v)); return n.length ? n : (vs || []); };
 const bestBaseV = vs => baseVs(vs).slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0];
@@ -577,7 +581,7 @@ function masterProgress(setId) {
 // Dinero que cuesta cada set entero a precio de hoy y cuánto llevas ya (básico: la versión más barata o la tuya; máster: cada versión)
 let SET_MONEY = { stamp: null, map: {} };
 function setMoney(setIds) {
-  const stamp = (COL.updatedAt || 0) + '|' + JSON.stringify(COL.setMode || {}) + '|' + Object.keys(COL.picks || {}).length;
+  const stamp = (COL.updatedAt || 0) + '|' + JSON.stringify(COL.setMode || {}) + '|' + Object.keys(COL.picks || {}).length + '|' + wantIds().size;
   if (SET_MONEY.stamp !== stamp) SET_MONEY = { stamp, map: {} };
   const need = setIds.filter(id => !(id in SET_MONEY.map));
   if (need.length) {
@@ -613,7 +617,7 @@ function viewSets() {
     FROM sets s WHERE n > 0 ORDER BY s.release_date DESC, s.set_id`);
   const ownCount = {}; Object.values(COL.cards).forEach(e => ownCount[e.set] = (ownCount[e.set] || 0) + 1);
   // Base: las que tienes dentro de la numeración; raras: las de fuera que tienes o has marcado con ★
-  const G = {}, gid = [...new Set(Object.keys(COL.cards).concat(Object.keys(COL.picks || {})))];
+  const G = {}, gid = [...new Set(Object.keys(COL.cards).concat(Object.keys(COL.picks || {}), [...wantIds()]))];
   for (let i = 0; i < gid.length; i += 400) { const ch = gid.slice(i, i + 400);
     q(`SELECT c.card_id, c.set_id, c.local_id, s.card_count FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${ch.map(() => '?').join(',')})`, ch).forEach(c => {
       const g = G[c.set_id] ||= { bh: 0, xh: 0, xg: 0 }, own = !!COL.cards[c.card_id];
@@ -800,7 +804,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       return `<div class="tile ${has ? 'has' : 'miss'}${want ? ' want' : ''}${ext && !picked ? ' nopick' : ''}" data-open="${esc(c.card_id)}" title="${pocket ? esc(pocket) : ''}${want ? (pocket ? ' · ' : '') + 'En tu lista de deseos' : ''}">
         <div class="img"><span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || (window.IMG_FB || {})[c.card_id] ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', '')}
           ${e.v && e.v.pattern ? `<span class="vtag">${esc(e.v.pattern)}</span>` : e.v && e.v.variant === 'reverse' ? '<span class="vtag">Reverse</span>' : e.k && e.v && e.v.stamp ? `<span class="vtag">${esc(e.v.stamp)}</span>` : ''}
-          <button class="own" data-own="${i}" aria-label="${has ? 'Quitar de' : 'Añadir a'} mi colección: ${esc(c.name)} ${esc(vl)}">${has ? '✓' : '＋'}</button>${want ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : ''}${ext ? `<button class="pickb ${picked ? 'on' : ''}" data-pick="${esc(c.card_id)}" ${has ? 'disabled' : ''} aria-pressed="${picked}" aria-label="${picked ? 'Quitar de' : 'Añadir a'} mi objetivo: ${esc(c.name)}">${picked ? '★' : '☆'}</button>` : ''}</div>
+          <button class="own" data-own="${i}" aria-label="${has ? 'Quitar de' : 'Añadir a'} mi colección: ${esc(c.name)} ${esc(vl)}">${has ? '✓' : '＋'}</button>${want ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : ''}${ext ? `<button class="pickb ${picked ? 'on' : ''}" data-pick="${esc(c.card_id)}" ${has || isWant(c.card_id) ? 'disabled' : ''} aria-pressed="${picked}" aria-label="${picked ? 'Quitar de' : 'Añadir a'} mi objetivo: ${esc(c.name)}">${picked ? '★' : '☆'}</button>` : ''}</div>
         <span class="num">${esc(opts.sub ? opts.sub(c) : c.local_id)}</span>
         <span class="nm">${esc(c.name)}</span>${vl ? `<span class="num" style="font-weight:600">${esc(vl)}</span>` : ''}<span class="pr">${eur(pr)}</span></div>`;
     };
@@ -812,7 +816,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       const idx = T.map((e, i) => i).filter(i => (!goal || isB(T[i].c)) && okF(i));
       const xi = goal ? T.map((e, i) => i).filter(i => !isB(T[i].c) && (browseFilter !== 'miss' || !owns(T[i]))).sort((a, b) => numSort(T[a].c, T[b].c)) : [];
       el.innerHTML = `<div class="grid">${idx.map(i => tile(T[i], i)).join('')}</div>` + (idx.length || xi.length ? '' : '<p class="muted">Nada que mostrar con este filtro.</p>')
-        + (xi.length ? `<div class="col" style="gap:4px;margin:22px 0 10px"><h2 style="margin:0">Raras del set</h2><span class="muted" style="font-size:13px">Fuera de la numeración. Toca ☆ en las que te gusten para que cuenten en tu objetivo; las demás no cuentan.</span></div>
+        + (xi.length ? `<div class="col" style="gap:4px;margin:22px 0 10px"><h2 style="margin:0">Raras del set</h2><span class="muted" style="font-size:13px">Fuera de la numeración. Toca ☆ en las que te gusten para que cuenten en tu objetivo; las de tu lista de deseos (♥) cuentan solas. Las demás no cuentan.</span></div>
           <div class="grid">${xi.map(i => tile(T[i], i)).join('')}</div>` : '');
     }
     el.querySelectorAll('[data-own]').forEach(b => b.onclick = ev => {
@@ -2465,7 +2469,7 @@ const pad3 = n => String(n).padStart(3, '0');
 
 let PK_F = 'all';
 function viewPicks() {
-  const ids = [...new Set(Object.keys(COL.picks || {}).concat(Object.keys(COL.cards)))];
+  const ids = [...new Set(Object.keys(COL.picks || {}).concat(Object.keys(COL.cards), [...wantIds()]))];
   let rows = [];
   for (let i = 0; i < ids.length; i += 400) { const ch = ids.slice(i, i + 400);
     rows = rows.concat(q(`SELECT c.card_id, c.set_id, c.local_id, c.rarity, c.image_base, ${NAME} name, s.card_count, s.lang, ${ABBR()} abbr,
@@ -2482,11 +2486,11 @@ function viewPicks() {
       <div class="between"><b>Tienes ${have.length} de ${rows.length}</b><b class="up" style="font-size:22px">${rows.length ? Math.round(have.length / rows.length * 100) : 0} %</b></div>
       <div class="bar"><div style="width:${rows.length ? have.length / rows.length * 100 : 0}%"></div></div>
       <div class="between muted" style="flex-wrap:wrap"><span>Valen <b style="color:var(--tx)">${eur(sum(have))}</b></span><span>Te faltan por <b style="color:var(--tx)">${eur(sum(miss))}</b></span></div>
-      <span class="muted" style="font-size:13px">Las cartas de fuera de la numeración que has marcado con ★ en tus sets (o que ya tienes). Ordenadas de más cara a más barata.</span></div>
+      <span class="muted" style="font-size:13px">Las cartas de fuera de la numeración que has marcado con ★ en tus sets, las que tienes en tu lista de deseos (♥) y las que ya tienes. Ordenadas de más cara a más barata.</span></div>
     <div class="toolbar"><div class="tbrow">${seg('pkf', [['all', 'Todas'], ['have', 'Tengo'], ['miss', 'Faltan']], PK_F)}</div></div>
     ${list.length ? `<div class="grid">${list.map(c => `<div class="tile ${c.has ? 'has' : 'miss'}" data-open="${esc(c.card_id)}">
       <div class="img"><span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || (window.IMG_FB || {})[c.card_id] ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', '')}
-        ${c.has ? '<span class="own" style="pointer-events:none">✓</span>' : `<button class="pickb on" data-unpick="${esc(c.card_id)}" aria-label="Quitar ★ de ${esc(c.name)}">★</button>`}</div>
+        ${c.has ? '<span class="own" style="pointer-events:none">✓</span>' : !(COL.picks || {})[c.card_id] ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : `<button class="pickb on" data-unpick="${esc(c.card_id)}" aria-label="Quitar ★ de ${esc(c.name)}">★</button>`}</div>
       <span class="num">${esc(c.abbr || c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}</span><span class="nm">${esc(c.name)}</span><span class="pr">${eur(c.p)}</span></div>`).join('')}</div>`
       : `<p class="muted">${rows.length ? 'Nada con este filtro.' : 'Aún no has elegido raras. Entra en un set y, en «Raras del set», toca ☆ en las que te gusten.'}</p>`}</div>`;
   $view.querySelectorAll('[data-pkf]').forEach(b => b.onclick = () => { PK_F = b.dataset.pkf; viewPicks(); });
