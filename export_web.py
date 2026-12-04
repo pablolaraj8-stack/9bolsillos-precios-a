@@ -110,6 +110,16 @@ if os.path.exists(a.fotos):
     except Exception as e:
         print("fotos.json no válido:", e)
 
+# Sets que TCGdex aún no tiene (datos/sets_extra.json): su logo y las fotos de sus cartas
+try:
+    _x = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "sets_extra.json"), encoding="utf-8"))
+    for _s in _x.get("sets", []):
+        if _s.get("logo"): _logos.setdefault(_s["set_id"], _s["logo"])
+        for _c in _s.get("cards", []):
+            if _c.get("img"): _imgs.setdefault(f'{_s["set_id"]}-{_c["local"]}', _c["img"])
+except Exception as e:
+    print("sets_extra.json:", e)
+
 # Las imágenes se descargan y se publican junto a la web: el iPhone no muestra las enlazadas
 # directamente desde CollectHolo. Si una descarga falla, se deja el enlace original.
 def self_host(urls, sub):

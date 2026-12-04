@@ -202,6 +202,35 @@ def insert_prices(db, price_file):
     return date, len(rows)
 
 
+def load_extra(path, singles_path):
+    """Sets que TCGdex aún no tiene (datos/sets_extra.json): se enlazan con Cardmarket por nombre dentro de su expansión."""
+    if not path or not os.path.exists(path):
+        return [], []
+    d = json.load(open(path, encoding="utf-8"))
+    by_exp = {}
+    try:
+        for p in json.load(open(singles_path, encoding="utf-8"))["products"]:
+            by_exp.setdefault(p["idExpansion"], []).append(p)
+    except Exception:
+        pass
+    sets, cards = [], []
+    for s in d.get("sets", []):
+        sets.append(dict(set_id=s["set_id"], region="int", serie=s.get("serie"), serie_id=s.get("serie"), lang="es",
+                         name_es=s.get("name_es"), name_en=s.get("name_en"), name_ja=None, release=s.get("release"),
+                         count=s.get("count"), cm_exp=s.get("cm_exp"), abbr=s.get("abbr"), name_local=s.get("name_es")))
+        prods = by_exp.get(s.get("cm_exp"), [])
+        for c in s.get("cards", []):
+            en = (c.get("name_en") or "").lower()
+            m = [p["idProduct"] for p in prods if re.sub(r"\s*[\[(].*$", "", p["name"]).strip().lower() == en]
+            cards.append(dict(card_id=f'{s["set_id"]}-{c["local"]}', set_id=s["set_id"], local=c["local"],
+                              name_es=c.get("name_es"), name_en=c.get("name_en"), name_ja=None, rarity=c.get("rarity"),
+                              dex=c.get("dex"), name_local=c.get("name_es"), illustrator=c.get("illustrator"), ptype=c.get("ptype"),
+                              kind=c.get("kind"), image=c.get("image"), sig=None,
+                              variants=[(m[0], "normal", None, None, None, None)] if len(m) == 1 else []))
+    print("Sets extra:", len(sets), "| cartas:", len(cards), "| enlazadas con Cardmarket:", sum(1 for c in cards if c["variants"]))
+    return sets, cards
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tcgdex", required=True)
@@ -209,6 +238,7 @@ def main():
     ap.add_argument("--sealed", required=True)
     ap.add_argument("--prices", required=True)
     ap.add_argument("--out", default="9bolsillos.db")
+    ap.add_argument("--extra", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "sets_extra.json"))
     ap.add_argument("--history-from", help="base anterior de la que copiar el historial de precios")
     a = ap.parse_args()
 
@@ -218,6 +248,11 @@ def main():
     db.executescript(SCHEMA)
 
     sets, cards = load_tcgdex(a.tcgdex)
+    have = {x["set_id"] for x in sets}
+    xs, xc = load_extra(a.extra, a.singles)
+    xs = [x for x in xs if x["set_id"] not in have]   # en cuanto TCGdex lo tenga, manda TCGdex
+    keep = {x["set_id"] for x in xs}
+    sets += xs; cards += [c for c in xc if c["set_id"] in keep]
     db.executemany("INSERT OR IGNORE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                    [(s["set_id"], s["region"], s["serie"], s["name_es"], s["name_en"], s["name_ja"],
                      s["release"], s["count"], s["cm_exp"], s["lang"], s.get("name_local"), s.get("abbr")) for s in sets])

@@ -1,0 +1,139 @@
+{
+ "_nota": "Sets que TCGdex todavía no tiene. Se añaden a la base al construirla; las cartas se enlazan con Cardmarket por nombre dentro de su expansión (cm_exp).",
+ "sets": [
+  {
+   "set_id": "mcd26",
+   "serie": "McDonald's Collection",
+   "name_es": "Colección de McDonald's 2026",
+   "name_en": "McDonald's Collection 2026",
+   "release": "2026-11-03",
+   "count": 15,
+   "cm_exp": 6940,
+   "abbr": "MCD26",
+   "cards": [
+    {
+     "local": "001",
+     "name_es": "Decidueye",
+     "name_en": "Decidueye",
+     "ptype": "Grass",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/5/57/latest/20240830185310/Decidueye_%28F%C3%A1bula_Sombr%C3%ADa_TCG%29.png/640px-Decidueye_%28F%C3%A1bula_Sombr%C3%ADa_TCG%29.png"
+    },
+    {
+     "local": "002",
+     "name_es": "Chandelure",
+     "name_en": "Chandelure",
+     "ptype": "Fire",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/3/36/latest/20230815163750/Chandelure_%28Llamas_Obsidianas_TCG%29.png/640px-Chandelure_%28Llamas_Obsidianas_TCG%29.png"
+    },
+    {
+     "local": "003",
+     "name_es": "Palafin",
+     "name_en": "Palafin",
+     "ptype": "Water",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/7/7c/latest/20230816094205/Palafin_%28Llamas_Obsidianas_62_TCG%29.png/640px-Palafin_%28Llamas_Obsidianas_62_TCG%29.png"
+    },
+    {
+     "local": "004",
+     "name_es": "Pikachu",
+     "name_en": "Pikachu",
+     "ptype": "Lightning",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/a/ab/latest/20240621215214/Pikachu_%28Fuerzas_Temporales_TCG%29.png/640px-Pikachu_%28Fuerzas_Temporales_TCG%29.png"
+    },
+    {
+     "local": "005",
+     "name_es": "Mimikyu",
+     "name_en": "Mimikyu",
+     "ptype": "Psychic",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/2/28/latest/20261104231117/Mimikyu_%28Llamaradas_Fantasmales_TCG%29.png/640px-Mimikyu_%28Llamaradas_Fantasmales_TCG%29.png"
+    },
+    {
+     "local": "006",
+     "name_es": "Lucario",
+     "name_en": "Lucario",
+     "ptype": "Fighting",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/f/f4/latest/20230420080840/Lucario_%28Escarlata_y_P%C3%BArpura_TCG%29.png/640px-Lucario_%28Escarlata_y_P%C3%BArpura_TCG%29.png"
+    },
+    {
+     "local": "007",
+     "name_es": "Hawlucha",
+     "name_en": "Hawlucha",
+     "ptype": "Fighting",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/3/3f/latest/20230405130800/Hawlucha_%28Escarlata_y_P%C3%BArpura_TCG%29.png/640px-Hawlucha_%28Escarlata_y_P%C3%BArpura_TCG%29.png"
+    },
+    {
+     "local": "008",
+     "name_es": "Tyranitar",
+     "name_en": "Tyranitar",
+     "ptype": "Darkness",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/1/16/latest/20230620111750/Tyranitar_%28Evoluciones_en_Paldea_135_TCG%29.png/640px-Tyranitar_%28Evoluciones_en_Paldea_135_TCG%29.png"
+    },
+    {
+     "local": "009",
+     "name_es": "Absol",
+     "name_en": "Absol",
+     "ptype": "Darkness",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/1/1e/latest/20240902181733/Absol_%28F%C3%A1bula_Sombr%C3%ADa_TCG%29.png/640px-Absol_%28F%C3%A1bula_Sombr%C3%ADa_TCG%29.png"
+    },
+    {
+     "local": "010",
+     "name_es": "Zoroark",
+     "name_en": "Zoroark",
+     "ptype": "Darkness",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/f/fd/latest/20261104215744/Zoroark_%28Llama_Blanca_62_LA_TCG%29.png/640px-Zoroark_%28Llama_Blanca_62_LA_TCG%29.png"
+    },
+    {
+     "local": "011",
+     "name_es": "Metagross",
+     "name_en": "Metagross",
+     "ptype": "Metal",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/b/b9/latest/20240322200806/Metagross_%28Fuerzas_Temporales_115_TCG%29.png/640px-Metagross_%28Fuerzas_Temporales_115_TCG%29.png"
+    },
+    {
+     "local": "012",
+     "name_es": "Jirachi",
+     "name_en": "Jirachi",
+     "ptype": "Metal",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/4/46/latest/20240915220610/Jirachi_%28Corona_Astral_TCG%29.png/640px-Jirachi_%28Corona_Astral_TCG%29.png"
+    },
+    {
+     "local": "013",
+     "name_es": "Eevee",
+     "name_en": "Eevee",
+     "ptype": "Colorless",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/9/9c/latest/20240901132816/Eevee_%28F%C3%A1bula_Sombr%C3%ADa_TCG%29.png/640px-Eevee_%28F%C3%A1bula_Sombr%C3%ADa_TCG%29.png"
+    },
+    {
+     "local": "014",
+     "name_es": "Snorlax",
+     "name_en": "Snorlax",
+     "ptype": "Colorless",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/f/f3/latest/20240523083129/Snorlax_%28Mascarada_Crepuscular_TCG%29.png/640px-Snorlax_%28Mascarada_Crepuscular_TCG%29.png"
+    },
+    {
+     "local": "015",
+     "name_es": "Wooloo",
+     "name_en": "Wooloo",
+     "ptype": "Colorless",
+     "kind": "Pokemon",
+     "img": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/e/e2/latest/20240922190254/Wooloo_%28Corona_Astral_TCG%29.png/640px-Wooloo_%28Corona_Astral_TCG%29.png"
+    }
+   ],
+   "logo": "https://images.wikidexcdn.net/mwuploads/wikidex/thumb/1/11/latest/20261103210402/Logo_Colecci%C3%B3n_de_McDonald%27s_2026_%28TCG%29.png/640px-Logo_Colecci%C3%B3n_de_McDonald%27s_2026_%28TCG%29.png",
+   "_fotos": "WikiDex. Son las imágenes de la impresión original (misma ilustración; la de McDonald's lleva su sello)."
+  }
+ ]
+}
