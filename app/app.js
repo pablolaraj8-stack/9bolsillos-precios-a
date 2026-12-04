@@ -629,7 +629,8 @@ function viewSets() {
       const o = m ? mp.have : g.bh + g.xh, tot = m ? mp.total : r.nb + g.xg, p = tot ? Math.round(o / tot * 100) : 0;
       const tag = m ? `<span class="modetag master">${ico('crown', 11)} Máster</span>` : (ownCount[r.set_id] ? '<span class="modetag">Base</span>' : '');
       const cntTxt = m ? (o ? `${o}/${tot}` : tot) : (g.bh || g.xg ? `${g.bh}/${r.nb}${g.xg ? ` · ★${g.xh}/${g.xg}` : ''}` : r.nb);
-      return `<a class="setrow ${m ? 'master' : ''}" href="#/set/${encodeURIComponent(r.set_id)}"><div class="logobox">${setLogo(r.ib, 'setlogo', r.name, r.set_id)}${m ? `<span class="crown">${ico('crown', 12)}</span>` : ''}</div><div class="col" style="flex:1;min-width:0;gap:3px"><div class="row" style="gap:6px;min-width:0"><b class="ell">${esc(r.name)}</b>${tag}${abbrTag(r.abbr)}</div><span class="muted ell">${esc(r.serie)} · ${r.release_date ? esc(r.release_date.slice(0, 4)) : ''}${setsFilter === 'otros' || setsFilter === 'mine' ? ' · ' + esc(LANGS[r.lang] || r.lang) : ''}</span>
+      const sc = setColCached(r.set_id);
+      return `<a class="setrow ${m ? 'master' : ''}${sc ? ' setcol' : ''}" ${sc ? `style="--sc1:${sc[0].join(',')};--sc2:${sc[1].join(',')}"` : ''} href="#/set/${encodeURIComponent(r.set_id)}"><div class="logobox">${setLogo(r.ib, 'setlogo', r.name, r.set_id)}${m ? `<span class="crown">${ico('crown', 12)}</span>` : ''}</div><div class="col" style="flex:1;min-width:0;gap:3px"><div class="row" style="gap:6px;min-width:0"><b class="ell">${esc(r.name)}</b>${tag}${abbrTag(r.abbr)}</div><span class="muted ell">${esc(r.serie)} · ${r.release_date ? esc(r.release_date.slice(0, 4)) : ''}${setsFilter === 'otros' || setsFilter === 'mine' ? ' · ' + esc(LANGS[r.lang] || r.lang) : ''}</span>
         <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o ? 'has' : ''}">${cntTxt}</span></div><span class="setmoney" data-sm="${esc(r.set_id)}">&nbsp;</span></div></a>`;
     }).join('') || '<p class="muted">No hay sets que coincidan.</p>';
     const myDraw = ++moneyDraw;
@@ -873,6 +874,7 @@ function viewSet(setId) {
     ${SET_TAB === 'sealed' && sealed.length ? `<div class="sgal sgal1">${sealedGallery(sealed.map(x => Object.assign(x, { cm_expansion_id: s.cm_expansion_id })), ib, s.name)}</div>
       <p class="muted">Fotos: WikiDex. Precio: tendencia en Cardmarket. Toca un producto para ver su evolución, poner tu foto o lo que pagaste.</p></div>` : `
     <div class="card col" style="gap:8px" id="sethead"></div>
+    <div id="setcost"></div>
     ${browserControls()}
     ${MASTER ? `<div class="col" style="gap:6px"><span class="muted" style="font-size:13px">Versiones que cuentan en este set (desmarca las que no existen en tu idioma):</span>
       <div class="pills">${vtypes.map(t => `<button class="pill ${hidT.includes(t) ? '' : 'on'}" data-vt="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>` : ''}
@@ -880,6 +882,8 @@ function viewSet(setId) {
     <div id="grid"></div>
     <p class="muted">Precios: ${PRICE_LABEL().toLowerCase()}${s.lang === 'es' ? ' (español e inglés juntos)' : ''}.</p></div>`}`;
   $view.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { SET_TAB = b.dataset.stab; viewSet(setId); });
+  paintSet(setId);
+  setTimeout(() => { const el = document.getElementById('setcost'); if (el) try { el.innerHTML = setCostCard(setId); } catch (e) {} }, 60);
   if (SET_TAB === 'sealed' && sealed.length) { wireSealedTiles(() => viewSet(setId)); return; }
   wireControls(() => viewSet(setId));
   $view.querySelectorAll('[data-vt]').forEach(b => b.onclick = () => { COL.setHide ||= {}; const l = COL.setHide[setId] ||= []; const t = b.dataset.vt; const i = l.indexOf(t); if (i >= 0) l.splice(i, 1); else l.push(t); if (!l.length) delete COL.setHide[setId]; saveCol(); viewSet(setId); });
@@ -2367,6 +2371,83 @@ function viewWidget() {
   document.getElementById('wnew').onclick = () => { if (!confirm('El widget que tengas puesto dejará de funcionar hasta que pegues el código nuevo. ¿Seguir?')) return; delete COL.widgetToken; saveCol(); viewWidget(); };
 }
 
+/* ---------- colores de cada set (sacados de su logo) ---------- */
+const SETCOL_KEY = id => 'setcol_' + id;
+const setColCached = id => { try { const v = JSON.parse(localStorage.getItem(SETCOL_KEY(id)) || 'null'); return v && v.length === 2 ? v : null; } catch (e) { return null; } };
+function logoColors(src) {
+  return new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { try {
+      const W = 64, H = Math.max(8, Math.round(64 * im.naturalHeight / (im.naturalWidth || 1))), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0, W, H);
+      const d = cx.getImageData(0, 0, W, H).data, bins = {};
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2], a = d[i + 3]; if (a < 200) continue;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 510, s = mx === mn ? 0 : (mx - mn) / (255 - Math.abs(mx + mn - 255));
+        if (s < 0.35 || l < 0.15 || l > 0.85) continue;   // fuera blancos, negros y grises
+        let h = 0; if (mx !== mn) { h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; h = (h * 60 + 360) % 360; }
+        const k = Math.round(h / 24) % 15, o = bins[k] ||= { w: 0, r: 0, g: 0, b: 0 };
+        o.w += s; o.r += r * s; o.g += g * s; o.b += b * s;
+      }
+      const top = Object.entries(bins).sort((a, b) => b[1].w - a[1].w).map(([k, o]) => [Math.round(o.r / o.w), Math.round(o.g / o.w), Math.round(o.b / o.w), +k]);
+      if (!top.length) return res(null);
+      const c2 = top.find(t => Math.min(Math.abs(t[3] - top[0][3]), 15 - Math.abs(t[3] - top[0][3])) >= 3) || top[0];
+      res([top[0].slice(0, 3), c2.slice(0, 3)]);
+    } catch (e) { res(null); } };
+    im.onerror = () => res(null); im.src = src;
+  });
+}
+function applySetColors(el, cols) {
+  if (!el || !cols) return;
+  const [a, b] = cols, rgb = c => c.join(',');
+  el.style.setProperty('--sc1', rgb(a)); el.style.setProperty('--sc2', rgb(b)); el.classList.add('setcol');
+}
+// Pinta la cabecera del set con los colores de su logo (se guardan para no recalcular)
+function paintSet(setId) {
+  const hero = $view.querySelector('.sethero'), page = $view.querySelector('.stack');
+  const put = c => { applySetColors(hero, c); applySetColors(page, c); };
+  const cached = setColCached(setId); if (cached) { put(cached); return; }
+  const lg = hero && hero.querySelector('img.biglogo'); if (!lg) return;
+  const go = () => { const src = lg.currentSrc || lg.src; if (!src || lg.style.display === 'none') return;
+    logoColors(src).then(c => { if (!c) return; try { localStorage.setItem(SETCOL_KEY(setId), JSON.stringify(c)); } catch (e) {} if ($view.contains(hero)) put(c); }); };
+  if (lg.complete && lg.naturalWidth) go(); else lg.addEventListener('load', go, { once: true });
+}
+
+/* ---------- lo que cuesta completar el set, día a día ---------- */
+// Suma, para cada día del historial, el precio de las cartas de tu objetivo (base: la versión normal más barata hoy; máster: cada versión)
+function setCostHistory(setId) {
+  if (!HAS_HISTORY) return [];
+  const cc = setCount(setId), master = isMasterSet(setId);
+  const cards = q(`SELECT c.card_id, c.set_id, c.local_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id = ?`, [setId])
+    .filter(c => !hiddenCard(c) && (master || inGoal(c, cc)));
+  const vm = variantsOf(cards.map(c => c.card_id)), items = [];
+  cards.forEach(c => { const vs = vm[c.card_id] || [];
+    if (master) uniqVariants(vs).filter(v => v && !v.stamp && !hiddenVariant(c, v)).forEach(v => items.push([v.cm_product_id, isRevHolo(v)]));
+    else { const v = bestBaseV(vs); if (v) items.push([v.cm_product_id, isRevHolo(v)]); } });
+  if (!items.length) return [];
+  const rows = historyFor([...new Set(items.map(x => x[0]))]), by = {};
+  rows.forEach(r => { (by[r.cm_product_id] ||= {})[r.day] = [r.trend_c, r.trend_holo_c]; });
+  const days = [...new Set(rows.map(r => r.day))].sort((a, b) => a - b), last = {}, pts = [];
+  const withH = items.filter(([cm]) => by[cm]).length; if (!withH) return [];
+  for (const d of days) {
+    let tot = 0, known = 0;
+    items.forEach(([cm, rev], i) => { const h = (by[cm] || {})[d]; if (h) { const v = rev && h[1] != null ? h[1] : h[0]; if (v != null) last[i] = v; } if (last[i] != null) { tot += last[i]; known++; } });
+    if (known >= withH * 0.8) pts.push([d, tot / 100]);   // hasta que no hay precio de casi todas, la suma engaña
+  }
+  return pts;
+}
+function setCostCard(setId) {
+  const pts = setCostHistory(setId);
+  if (pts.length < 2) return '';
+  const now = pts[pts.length - 1][1], lo = pts.reduce((m, p) => p[1] < m[1] ? p : m, pts[0]);
+  const ago = n => { const t = pts[pts.length - 1][0]; const dt = new Date(String(t).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')); dt.setDate(dt.getDate() - n);
+    const k = +dt.toISOString().slice(0, 10).replace(/-/g, ''); return pts.filter(p => p[0] <= k).slice(-1)[0] || null; };
+  const m1 = ago(30), d = m1 ? (now - m1[1]) / m1[1] * 100 : null;
+  return `<div class="card col" style="gap:8px"><div class="between"><b>Lo que cuesta el set entero</b><b style="font-size:20px">${eur(now)}</b></div>
+    ${chartSvg(pts, 700, 130)}
+    <span class="muted" style="font-size:13px">${d != null ? `<b class="${d <= 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${pct(d)}</b> en un mes · ` : ''}mínimo ${eur(lo[1])} el ${dayToStr(lo[0])}${now <= lo[1] * 1.03 ? ' · <b class="up">ahora está en mínimos</b>' : ''}</span>
+    <span class="muted" style="font-size:12.5px">Suma de ${isMasterSet(setId) ? 'todas las versiones' : 'tu objetivo (numeración + tus ★), versión normal'} a precio de cada día en Cardmarket.</span></div>`;
+}
 /* ---------- galería de raras elegidas (★) y etiquetas para los álbumes ---------- */
 // Objetivo de un set en modo base: cuántas cartas hay y cuántas tienes (numeración + raras elegidas)
 function goalProgress(setId) {
