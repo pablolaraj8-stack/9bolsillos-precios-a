@@ -28,8 +28,9 @@ const CUSTOM_IMG = {};
 function setLogo(base, cls, name = '', setId = '') {
   // Logo del set: TCGdex en español → TCGdex en inglés → CollectHolo (para los sets nuevos) → distintivo con el nombre
   const dir = base ? base.replace(/\/[^/]+$/, '') : '';
-  const urls = (dir ? (dir.includes('/en/') ? [dir.replace('/en/', '/es/') + '/logo.webp', dir + '/logo.webp'] : [dir + '/logo.webp']) : [])
-    .concat((window.SET_LOGOS || {})[setId] || []);
+  const own = [].concat((window.SET_LOGOS || {})[setId] || []);
+  const urls = (window.LOGO_FIRST || []).includes(setId) ? own   // sets extra (reimpresiones): su logo, no el del set original
+    : (dir ? (dir.includes('/en/') ? [dir.replace('/en/', '/es/') + '/logo.webp', dir + '/logo.webp'] : [dir + '/logo.webp']) : []).concat(own);
   const badge = `<span class="fbn logofb ${cls === 'biglogo' ? 'big' : ''}" ${urls.length ? 'style="display:none"' : ''}>${esc(name)}</span>`;
   if (!urls.length) return badge;
   return `<img class="${cls}" loading="lazy" alt="" src="${esc(urls[0])}" data-fb="${esc(urls.slice(1).join('|'))}" onerror="${LOGO_ERR}">` + badge;

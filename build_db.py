@@ -225,7 +225,7 @@ def load_extra(path, singles_path):
             cards.append(dict(card_id=f'{s["set_id"]}-{c["local"]}', set_id=s["set_id"], local=c["local"],
                               name_es=c.get("name_es"), name_en=c.get("name_en"), name_ja=None, rarity=c.get("rarity"),
                               dex=c.get("dex"), name_local=c.get("name_es"), illustrator=c.get("illustrator"), ptype=c.get("ptype"),
-                              kind=c.get("kind"), image=c.get("image"), sig=None,
+                              kind=c.get("kind"), image=c.get("image"), sig=None, same_as=c.get("same_as"),
                               variants=[(m[0], "normal", None, None, None, None)] if len(m) == 1 else []))
     print("Sets extra:", len(sets), "| cartas:", len(cards), "| enlazadas con Cardmarket:", sum(1 for c in cards if c["variants"]))
     return sets, cards
@@ -259,6 +259,12 @@ def main():
     db.executemany("INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                    [(c["card_id"], c["set_id"], c["local"], c["name_es"], c["name_en"], c["name_ja"],
                      c["rarity"], c["dex"], c["image"], c["name_local"], c["illustrator"], c.get("kind"), c.get("ptype")) for c in cards])
+
+    # Reimpresiones de sets extra: foto (en español), ilustrador y nº de Pokédex de la carta original
+    db.executemany("""UPDATE cards SET image_base = COALESCE(image_base, (SELECT o.image_base FROM cards o WHERE o.card_id = ?)),
+        illustrator = COALESCE(illustrator, (SELECT o.illustrator FROM cards o WHERE o.card_id = ?)),
+        dex_id = COALESCE(dex_id, (SELECT o.dex_id FROM cards o WHERE o.card_id = ?)) WHERE card_id = ?""",
+        [(c["same_as"],) * 3 + (c["card_id"],) for c in cards if c.get("same_as")])
 
     # Nº de Pokédex que falta en TCGdex (sobre todo sets nuevos): se copia de otra carta del mismo Pokémon
     def dex_key(n):

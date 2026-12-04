@@ -111,10 +111,11 @@ if os.path.exists(a.fotos):
         print("fotos.json no válido:", e)
 
 # Sets que TCGdex aún no tiene (datos/sets_extra.json): su logo y las fotos de sus cartas
+_logo_first = []
 try:
     _x = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "sets_extra.json"), encoding="utf-8"))
     for _s in _x.get("sets", []):
-        if _s.get("logo"): _logos.setdefault(_s["set_id"], _s["logo"])
+        if _s.get("logo"): _logos[_s["set_id"]] = _s["logo"]; _logo_first.append(_s["set_id"])
         for _c in _s.get("cards", []):
             if _c.get("img"): _imgs.setdefault(f'{_s["set_id"]}-{_c["local"]}', _c["img"])
 except Exception as e:
@@ -180,6 +181,7 @@ if os.path.exists(a.sellado):
 with open(os.path.join(a.out, "logos.js"), "w", encoding="utf-8") as f:
     f.write("window.SELLADO = " + json.dumps(_sellado, ensure_ascii=False, separators=(",", ":")) + ";\n")
     f.write("window.SET_LOGOS = " + json.dumps(_logos, separators=(",", ":")) + ";\n")
+    f.write("window.LOGO_FIRST = " + json.dumps(_logo_first) + ";\n")   # sets extra: su logo propio antes que el de la carta original
     f.write("window.IMG_FB = " + json.dumps(_imgs, separators=(",", ":")) + ";\n")
     f.write("window.ORDEN_IMGS = " + json.dumps(_orden, separators=(",", ":")) + ";\n")
 
