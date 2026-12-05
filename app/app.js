@@ -2755,12 +2755,13 @@ function viewBuy() {
   const combos = [];
   const add = (id, title, sub, items, cls = '') => { if (items.length) combos.push({ id, title, sub, items, cls, tot: items.reduce((t, x) => t + x.price, 0) }); };
   add('mas', 'Más cartas', `Las más baratas de todas tus colecciones (desde ${eur(BULK)})`, greedy(all.slice().sort((a, b) => a.price - b.price), avail));
-  const ord = all.filter(x => x.src === 'orden').sort((a, b) => a.rank - b.rank);
+  const ord = all.filter(x => x.src === 'orden').sort((a, b) => b.rank - a.rank);   // de la más reciente a la más antigua
   if (ord.length) { const p = []; let left = avail; for (const it of ord) { if (it.price <= left) { p.push(it); left -= it.price; } else break; }
-    add('orden', 'Seguir Mi orden', `Las siguientes de tu lista, en orden${p.length < ord.length && !p.length ? '' : ''}`, p.length ? p : []);
+    add('orden', 'Seguir Mi orden', 'Las siguientes de tu lista, de la más reciente a la más antigua', p.length ? p : []);
     if (!p.length) combos.push({ id: 'orden', title: 'Seguir Mi orden', sub: `La siguiente (${ord[0].name}) cuesta ${eur(ord[0].price)}: no cabe este mes`, items: [], tot: 0, cls: 'muted' }); }
   Object.entries(cols).sort((a, b) => a[1].name.localeCompare(b[1].name, 'es')).forEach(([k, c]) =>
-    add('col:' + k, c.name, `Te faltan ${c.items.length + c.bulkN}${c.bulkN ? ` · ${c.bulkN} de céntimos (${eur(c.bulk)} en total)` : ''}`, fill(c.items)));
+    add('col:' + k, c.name, `Te faltan ${c.items.length + c.bulkN}${c.bulkN ? ` · ${c.bulkN} de céntimos (${eur(c.bulk)} en total)` : ''}${k.startsWith('o:') ? ' · de la más reciente a la más antigua' : ''}`,
+      k.startsWith('o:') ? greedy(c.items.slice().sort((a, b) => b.rank - a.rank), avail) : fill(c.items)));
   const rad = radarOf(all);
   add('rebajadas', 'Rebajadas ahora', 'Te faltan y hoy están un 15 % o más por debajo de su media de 30 días', greedy(rad.cheap, avail), 'good');
   add('subiendo', 'Antes de que suban', 'Te faltan y llevan una semana subiendo', greedy(rad.rising, avail), 'warn');
