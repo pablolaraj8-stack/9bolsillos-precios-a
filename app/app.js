@@ -84,7 +84,7 @@ function cmLink(v, c) {
   if (v && v.cm_product_id) return cmProductLink(v.cm_product_id, region, isRevHolo(v));
   return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Singles?searchString=' + encodeURIComponent((c && (c.name_en || c.name)) || ''));
 }
-function cardImg(c, size, cls, alt) { return CUSTOM_IMG[c.card_id] ? `<img ${cls ? `class="${cls}"` : ''} alt="${esc(alt || '')}" src="${CUSTOM_IMG[c.card_id]}">` : imgTag(c.image_base, size, cls, alt || '', '', (window.IMG_FB || {})[c.card_id] || ''); }
+function cardImg(c, size, cls, alt) { return CUSTOM_IMG[c.card_id] ? `<img ${cls ? `class="${cls}"` : ''} alt="${esc(alt || '')}" src="${CUSTOM_IMG[c.card_id]}">` : imgTag(c.image_base, size, cls, alt || '', `data-cid="${esc(c.card_id)}" data-sz="${size}" onload="if(window.imgOk)imgOk(this)"`, (window.IMG_FB || {})[c.card_id] || ''); }
 async function loadCustomImgs() {
   const d = await idb();
   await new Promise(r => { const req = d.transaction('files').objectStore('files').openCursor(); req.onsuccess = () => { const cur = req.result; if (!cur) return r(); if (String(cur.key).startsWith('img:')) CUSTOM_IMG[String(cur.key).slice(4)] = cur.value; cur.continue(); }; req.onerror = () => r(); });
@@ -108,7 +108,7 @@ function imgUrls(base, size) {
   const en = base + '/' + size + '.webp';
   return base.includes('/en/') ? [base.replace('/en/', '/es/') + '/' + size + '.webp', en] : [en, ''];
 }
-const IMG_ERR = "var l=(this.dataset.fb||'').split('|').filter(Boolean);if(l.length){this.src=l.shift();this.dataset.fb=l.join('|')}else{this.style.visibility='hidden';var n=this.parentNode&&this.parentNode.querySelector('.fbn');if(n)n.style.display=''}";
+const IMG_ERR = "var l=(this.dataset.fb||'').split('|').filter(Boolean);if(l.length){this.src=l.shift();this.dataset.fb=l.join('|')}else{if(window.imgRescue&&imgRescue(this))return;this.style.visibility='hidden';var n=this.parentNode&&this.parentNode.querySelector('.fbn');if(n)n.style.display='';if(window.noImg)noImg(this)}";
 function imgTag(base, size, cls, alt, extra = '', more = '') {
   // more: otra imagen de reserva (CollectHolo) por si TCGdex aún no tiene la de esta carta
   let [src, fb] = imgUrls(base, size);
@@ -118,6 +118,60 @@ function imgTag(base, size, cls, alt, extra = '', more = '') {
   return `<img ${cls ? `class="${cls}"` : ''} loading="lazy" alt="${esc(alt)}" src="${esc(src)}" data-fb="${esc(fb)}" onerror="${IMG_ERR}" ${extra}>`;
 }
 
+/* ---------- ninguna carta sin imagen ----------
+   Si fallan la foto de TCGdex (español e inglés) y la de reserva, se prueba, por este orden:
+   1) la misma carta en TCGdex en otros idiomas (francés, alemán, italiano, portugués);
+   2) la misma ilustración en otra edición: mismo ilustrador y mismo Pokémon/nombre (primero sets en español, luego japoneses).
+   Si aun así no hay foto, la carta se apunta en «Cartas sin imagen» para ponerle tu foto o un enlace. */
+const NOIMG_KEY = '9b.noimg';
+let IX_ILL = false;
+let NOIMG = null;
+function noImgList() { if (!NOIMG) { try { NOIMG = JSON.parse(localStorage.getItem(NOIMG_KEY) || '{}') || {}; } catch (e) { NOIMG = {}; } } return NOIMG; }
+function noImgSave(o) { NOIMG = o; try { localStorage.setItem(NOIMG_KEY, JSON.stringify(o)); } catch (e) {} }
+function imgOk(el) { const id = el.dataset.cid; if (!id) return; const o = noImgList(); if (o[id]) { delete o[id]; noImgSave(o); } }
+function noImg(el) { const id = el.dataset.cid; if (!id) return; const o = noImgList(); if (!o[id]) { o[id] = Date.now(); noImgSave(o); } }
+function twinUrls(cardId, size) {
+  if (!DB) return [];
+  const c = q('SELECT card_id, image_base, name_en, illustrator, dex_id FROM cards WHERE card_id = ?', [cardId])[0];
+  if (!c) return [];
+  const out = [];
+  if (c.image_base && c.image_base.includes('/en/')) ['fr', 'de', 'it', 'pt'].forEach(l => out.push(c.image_base.replace('/en/', '/' + l + '/') + '/' + size + '.webp'));
+  if (c.illustrator && (c.name_en || c.dex_id)) {
+    if (!IX_ILL) { try { DB.run('CREATE INDEX IF NOT EXISTS ix_cards_ill ON cards(illustrator)'); } catch (e) {} IX_ILL = true; }
+    const by = c.name_en ? 'c.name_en = ?' : 'c.dex_id = ?';
+    q(`SELECT c.card_id, c.image_base FROM cards c JOIN sets s USING (set_id) WHERE c.card_id <> ? AND c.illustrator = ? AND ${by}
+       ORDER BY (s.region = 'int') DESC, (s.lang = 'ja') DESC, s.release_date DESC LIMIT 8`, [cardId, c.illustrator, c.name_en || c.dex_id]).forEach(t => {
+      if (CUSTOM_IMG[t.card_id]) out.push(CUSTOM_IMG[t.card_id]);
+      imgUrls(t.image_base, size).forEach(u => u && out.push(u));
+      const fb = (window.IMG_FB || {})[t.card_id]; if (fb) out.push(fb);
+    });
+  }
+  return [...new Set(out)];
+}
+function imgRescue(el) {
+  const id = el.dataset.cid;
+  if (!id || el.dataset.rs) return false;
+  el.dataset.rs = '1';
+  const tried = el.getAttribute('src'), list = twinUrls(id, el.dataset.sz || 'low').filter(u => u !== tried);
+  if (!list.length) return false;
+  el.title = 'Foto de otro idioma o de otra edición con la misma ilustración';
+  el.dataset.fb = list.slice(1).join('|');
+  el.src = list[0];
+  return true;
+}
+// Comprueba una carta sin pintarla: true si alguna foto carga
+function probeCard(c) {
+  if (CUSTOM_IMG[c.card_id]) return Promise.resolve(true);
+  const [a, b] = imgUrls(c.image_base, 'low'), first = [a, b, (window.IMG_FB || {})[c.card_id]].filter(Boolean);
+  let rest = null;
+  return new Promise(res => {
+    const im = new Image(), next = () => {
+      if (!first.length && rest == null) { rest = twinUrls(c.card_id, 'low'); first.push(...rest); }
+      const u = first.shift(); if (!u) return res(false); im.src = u;
+    };
+    im.onload = () => res(true); im.onerror = next; next();
+  });
+}
 /* ---------- colección (localStorage) ---------- */
 function loadCol() {
   try { const c = JSON.parse(localStorage.getItem(STORE_KEY)); if (c && c.cards) return Object.assign({ sealed: {}, alerts: {}, illustrators: {}, purchases: [], sell: {}, master: {}, extra: {} }, c); } catch (e) {}
@@ -2498,6 +2552,43 @@ function viewPicks() {
   $view.querySelectorAll('[data-open]').forEach(t => t.onclick = () => location.hash = '#/card/' + encodeURIComponent(t.dataset.open));
 }
 
+// Cartas sin imagen: las que no han cargado con ninguna fuente. Tócalas para ponerles tu foto o un enlace
+let NOIMG_RUN = false;
+function viewNoImg() {
+  const o = noImgList(), ids = Object.keys(o).filter(id => !CUSTOM_IMG[id]);
+  let rows = [];
+  for (let i = 0; i < ids.length; i += 400) { const ch = ids.slice(i, i + 400);
+    rows = rows.concat(q(`SELECT c.card_id, c.set_id, c.local_id, c.image_base, ${NAME} name, s.card_count, ${ABBR()} abbr,
+      COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${ch.map(() => '?').join(',')})`, ch)); }
+  const mine = [...new Set(Object.keys(COL.cards).concat([...wantIds()]))];
+  $view.innerHTML = `<div class="stack"><div class="row"><a href="#/more" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Cartas sin imagen</h1></div>
+    <div class="card col" style="gap:8px">
+      <b>${rows.length ? (rows.length === 1 ? 'Queda 1 carta sin imagen' : `Quedan ${rows.length} cartas sin imagen`) : 'Todas tus cartas tienen imagen'}</b>
+      <span class="muted" style="font-size:13px">Cuando una foto no carga, la app prueba otros idiomas y la misma ilustración en otras ediciones. Las que aun así se quedan sin foto aparecen aquí: tócalas y pon tu foto o un enlace.</span>
+      <button class="pill" id="nicheck" style="align-self:flex-start" ${NOIMG_RUN ? 'disabled' : ''}>${NOIMG_RUN ? 'Revisando…' : `Revisar mi colección y deseos (${mine.length})`}</button>
+      <span class="muted" id="niprog" style="font-size:13px"></span></div>
+    ${rows.length ? `<div class="grid">${rows.map(c => `<div class="tile miss" data-open="${esc(c.card_id)}">
+      <div class="img"><span class="fbn">${esc(c.name)}</span></div>
+      <span class="num">${esc(c.abbr || c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}</span><span class="nm">${esc(c.name)}</span><span class="pr">Poner foto</span></div>`).join('')}</div>` : ''}</div>`;
+  $view.querySelectorAll('[data-open]').forEach(t => t.onclick = () => location.hash = '#/card/' + encodeURIComponent(t.dataset.open));
+  const btn = document.getElementById('nicheck');
+  if (btn) btn.onclick = async () => {
+    if (NOIMG_RUN) return; NOIMG_RUN = true; btn.disabled = true; btn.textContent = 'Revisando…';
+    let cards = [];
+    for (let i = 0; i < mine.length; i += 400) { const ch = mine.slice(i, i + 400); cards = cards.concat(q(`SELECT card_id, image_base FROM cards WHERE card_id IN (${ch.map(() => '?').join(',')})`, ch)); }
+    let done = 0, bad = 0; const res = noImgList(), queue = cards.slice();
+    const work = async () => { for (let c; (c = queue.shift());) {
+      const ok = await probeCard(c); done++;
+      if (ok) delete res[c.card_id]; else { res[c.card_id] = Date.now(); bad++; }
+      const pg = document.getElementById('niprog'); if (pg) pg.textContent = `${done} de ${cards.length} revisadas · ${bad} sin imagen`;
+    } };
+    await Promise.all(Array.from({ length: 6 }, work));
+    noImgSave(res); NOIMG_RUN = false;
+    if (location.hash === '#/sinimagen') viewNoImg();
+    toast(bad ? `${bad} sin imagen` : 'Todas tienen imagen');
+  };
+}
+
 // Etiquetas: lomo y portada de cada álbum físico (uno o varios sets por álbum)
 function viewLabels() {
   COL.albums ||= [];
@@ -3093,7 +3184,8 @@ function viewMore() {
       ${grow('#/simulador', 'sparkle', '#9B59D0', 'Simulador de sobres', 'Abre sobres de mentira y mira qué sacas')}
       ${grow('#/aperturas', 'present', '#E0752B', 'Aperturas', pl((COL.openings || []).length, 'apertura apuntada', 'aperturas apuntadas'))}
       ${grow('#/metas', 'sparkle', '#8C6BF2', 'Metas del año', pl((COL.goals || []).length, 'meta', 'metas'))}
-      ${grow('#/show', 'binder', '#2F9BF0', 'Enseñar colección', 'Tus archivadores a pantalla completa')}</div></div>
+      ${grow('#/show', 'binder', '#2F9BF0', 'Enseñar colección', 'Tus archivadores a pantalla completa')}
+      ${grow('#/sinimagen', 'camera', '#E2465B', 'Cartas sin imagen', (k => k ? `${k} por arreglar` : 'Ninguna por arreglar')(Object.keys(noImgList()).filter(id => !CUSTOM_IMG[id]).length))}</div></div>
     <div class="gsec"><span class="ghead">Comprar</span><div class="group">
       ${grow('#/ofertas', 'tag', '#E3B341', 'Ofertas de sellado', 'Chollos y preventas en tiendas españolas')}
       ${grow('#/wish', 'heart', '#E0526B', 'Lista de deseos', 'Cartas que quieres y avisos de precio')}
@@ -3461,7 +3553,7 @@ function route() {
   ordenAuto();
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   const [, a, b] = h.split('/');
-  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', etiquetas: 'more' }[a || ''] || 'home';
+  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', sinimagen: 'more', etiquetas: 'more' }[a || ''] || 'home';
   $tabs.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.t === tab));
   window.scrollTo(0, 0);
   $view.classList.remove('vin'); void $view.offsetWidth; $view.classList.add('vin');   // entrada suave de cada pantalla
@@ -3499,6 +3591,7 @@ function route() {
     else if (a === 'faltas') viewMissing(b);
     else if (a === 'simulador') viewSimulador(b ? decodeURIComponent(b) : null);
     else if (a === 'raras') viewPicks();
+    else if (a === 'sinimagen') viewNoImg();
     else if (a === 'etiquetas') viewLabels();
     else if (a === 'envios') viewEnvios();
     else if (a === 'sealeditem') viewSealedItem(b);
