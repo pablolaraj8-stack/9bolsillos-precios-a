@@ -6,7 +6,7 @@ on:
   workflow_dispatch:        # botón "Run workflow" para lanzarlo a mano
   push:
     branches: [main]
-    paths: ["app/**", "build_db.py", "update_prices.py", "export_web.py", "wikidex.py", "sellado.py", "fotos.py", "tiendas.py", "widget.py", "ics.py", "datos/sets_extra.json", ".github/workflows/**"]
+    paths: ["app/**", "build_db.py", "update_prices.py", "export_web.py", "wikidex.py", "sellado.py", "fotos.py", "tiendas.py", "widget.py", "ics.py", "datos/sets_extra.json", "datos/logos_manual.json", "logos.py", ".github/workflows/**"]
 
 permissions:
   contents: write

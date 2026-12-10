@@ -1,0 +1,149 @@
+{
+ "_info": "Logos para sets que TCGdex no tiene. Valores: URL, 'tcgdex:<idioma>/<serie>/<set>', 'ptcg:<id de pokemontcg.io>' o 'set:<otro set de la app>' (usa su logo). Se puede poner una lista: se prueba en orden.",
+ "2013bw": [
+  "ptcg:mcd13",
+  "ptcg:mcd12"
+ ],
+ "2014xy": "ptcg:mcd14",
+ "2015xy": "ptcg:mcd15",
+ "2016xy": "ptcg:mcd16",
+ "2017sm": "ptcg:mcd17",
+ "2018sm": "ptcg:mcd18",
+ "2018sm-fr": "ptcg:mcd18",
+ "2019sm-fr": "ptcg:mcd19",
+ "2023sv": [
+  "ptcg:mcd23",
+  "ptcg:mcd22"
+ ],
+ "2024sv": [
+  "ptcg:mcd24",
+  "set:2023sv"
+ ],
+ "exu": [
+  "tcgdex:es/ex/ex10",
+  "tcgdex:en/ex/ex10",
+  "ptcg:ex10"
+ ],
+ "xya": [
+  "tcgdex:es/xy/xy1",
+  "tcgdex:en/xy/xy1",
+  "ptcg:xy1"
+ ],
+ "wp": [
+  "ptcg:basep",
+  "tcgdex:en/base/basep"
+ ],
+ "miscp": [
+  "set:wp"
+ ],
+ "tk-ex-latia": [
+  "ptcg:tk1a",
+  "set:tk-ex-latio"
+ ],
+ "tk-ex-latio": [
+  "ptcg:tk1b",
+  "set:tk-ex-latia"
+ ],
+ "tk-ex-p": [
+  "ptcg:tk2a",
+  "set:tk-ex-m"
+ ],
+ "tk-ex-m": [
+  "ptcg:tk2b",
+  "set:tk-ex-p"
+ ],
+ "tk-dp-l": [
+  "set:dp1"
+ ],
+ "tk-dp-m": [
+  "set:dp1"
+ ],
+ "tk-hs-g": [
+  "set:hgss1"
+ ],
+ "tk-hs-r": [
+  "set:hgss1"
+ ],
+ "tk-bw-e": [
+  "set:bw1"
+ ],
+ "tk-bw-z": [
+  "set:bw1"
+ ],
+ "tk-xy-b": [
+  "set:xy1"
+ ],
+ "tk-xy-w": [
+  "set:xy1"
+ ],
+ "tk-xy-n": [
+  "set:xy1"
+ ],
+ "tk-xy-sy": [
+  "set:xy1"
+ ],
+ "tk-xy-latia": [
+  "set:xy1"
+ ],
+ "tk-xy-latio": [
+  "set:xy1"
+ ],
+ "tk-xy-p": [
+  "set:xy1"
+ ],
+ "tk-xy-su": [
+  "set:xy1"
+ ],
+ "tk-sm-l": [
+  "set:sm1"
+ ],
+ "tk-sm-r": [
+  "set:sm1"
+ ],
+ "SMP2": [
+  "ptcg:det1",
+  "tcgdex:en/sm/det1"
+ ],
+ "SV-P": [
+  "set:SV1S",
+  "set:SV1V"
+ ],
+ "M-P": [
+  "set:M1L",
+  "set:M1S"
+ ],
+ "S10P": [
+  "set:S10a"
+ ],
+ "MF": [
+  "set:M6a"
+ ],
+ "SVF": [
+  "set:SV3"
+ ],
+ "SV5s": [
+  "set:SV5K",
+  "set:SV5M"
+ ],
+ "SC1a": [
+  "set:S1W",
+  "set:S1H"
+ ],
+ "SC1b": [
+  "set:S1H",
+  "set:S1W"
+ ],
+ "SC1D": [
+  "set:S1W",
+  "set:S1H"
+ ],
+ "SC2a": [
+  "set:S3"
+ ],
+ "SC2b": [
+  "set:S3"
+ ],
+ "SC2D": [
+  "set:S3"
+ ]
+}

@@ -24,12 +24,16 @@ def norm(t):
     return re.sub(r"[^a-z0-9぀-ヿ一-鿿฀-๿]", "", unicodedata.normalize("NFKC", (t or "").lower()))
 
 
-def get_json(url, timeout=40):
-    try:
-        return json.load(urllib.request.urlopen(urllib.request.Request(url, headers={**UA, "Accept": "application/json"}), timeout=timeout))
-    except Exception as e:  # noqa: BLE001
-        print("logos: no disponible", url.split("?")[0], "→", type(e).__name__)
-        return None
+def get_json(url, timeout=40, intentos=3):
+    import time
+    for i in range(intentos):
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(url, headers={**UA, "Accept": "application/json"}), timeout=timeout))
+        except Exception as e:  # noqa: BLE001
+            if i == intentos - 1:
+                print("logos: no disponible", url.split("?")[0], "→", type(e).__name__)
+            time.sleep(3 * (i + 1))
+    return None
 
 
 def bajar(url):
@@ -54,7 +58,8 @@ def svg_logo(nombre, codigo, lang):
     palabras, lineas, act = nombre.split(), [], ""
     cjk = bool(re.search(r"[぀-ヿ一-鿿฀-๿]", nombre))
     if cjk and len(palabras) > 1 and len(nombre) > 10:
-        lineas = [" ".join(palabras[:-1]), palabras[-1]] if len(palabras[-1]) <= 6 else [palabras[0], " ".join(palabras[1:])]
+        m = re.match(r"^(.*?)\s*((?:SET|Set|Vol\.?)\s*\S+)$", nombre)
+        lineas = [m.group(1), m.group(2)] if m else [" ".join(palabras[:-1]), palabras[-1]] if len(palabras[-1]) <= 6 else [palabras[0], " ".join(palabras[1:])]
         lineas = [lineas[0] + " " + lineas[1]] if len(nombre) <= 12 else lineas
     elif cjk or len(palabras) <= 1:
         corte = 10 if cjk else 18
@@ -124,7 +129,13 @@ def completar(db_path, out_dir, propios=None, primero=(), ch_logos=None):
         if previo.get(sid) and not previo[sid].split("/")[-1].startswith("gen-"):
             c.append(PAGES + previo[sid])
         if sid in manual:
-            c += [manual[sid]] if isinstance(manual[sid], str) else list(manual[sid])
+            for m in ([manual[sid]] if isinstance(manual[sid], str) else list(manual[sid])):
+                if m.startswith("tcgdex:"):
+                    c += [f"https://assets.tcgdex.net/{m[7:]}/logo.webp", f"https://assets.tcgdex.net/{m[7:]}/logo.png"]
+                elif m.startswith("ptcg:"):
+                    c.append(f"https://images.pokemontcg.io/{m[5:]}/logo.png")
+                elif not m.startswith("set:"):
+                    c.append(m)
         if sid in primero and propios.get(sid):
             c.append(propios[sid])
         lg = TCGDEX_LANG.get(lang, lang)
@@ -181,6 +192,30 @@ def completar(db_path, out_dir, propios=None, primero=(), ch_logos=None):
     with concurrent.futures.ThreadPoolExecutor(12) as ex:
         res = list(ex.map(uno, sets))
     out = {sid: rel for sid, rel, _ in res}
+    # Segunda vuelta: un set sin logo propio usa el de su equivalente (datos/logos_manual.json "set:<id>",
+    # o, en los asiáticos, el set japonés con el mismo código sin la letra final: SV6s → SV6)
+    real = lambda sid: sid in out and not out[sid].split("/")[-1].startswith("gen-")
+    idiomas = {x[0]: x[1] for x in sets}
+    for s in sets:
+        sid, lang = s[0], s[1]
+        if real(sid):
+            continue
+        eq = [m[4:] for m in ([manual.get(sid)] if isinstance(manual.get(sid), str) else list(manual.get(sid) or [])) if m.startswith("set:")]
+        if lang in ("zh-tw", "zh-cn", "id", "th"):
+            base = re.sub(r"(s|C|F|T)$", "", sid)
+            eq += [x for x in dict.fromkeys([sid, base, base.upper()]) if idiomas.get(x) == "ja" and x != sid]
+        for e in eq:
+            if real(e):
+                src = os.path.join(out_dir, out[e]); ext = os.path.splitext(src)[1]
+                rel = f"img/logos/{limpio(sid)}{ext}"
+                open(os.path.join(out_dir, rel), "wb").write(open(src, "rb").read())
+                try:
+                    os.remove(os.path.join(out_dir, out[sid]))
+                except OSError:
+                    pass
+                out[sid] = rel
+                break
+    json.dump(out, open(os.path.join(out_dir, "img", "logos", "manifest.json"), "w"), separators=(",", ":"))
     json.dump(out, open(os.path.join(out_dir, "img", "logos", "manifest.json"), "w"), separators=(",", ":"))
     dib = sorted((s for s in sets if out[s[0]].split("/")[-1].startswith("gen-")), key=lambda s: (s[1], s[0]))
     print(f"Logos: {len(sets) - len(dib)}/{len(sets)} reales; {len(dib)} dibujados con el nombre")
