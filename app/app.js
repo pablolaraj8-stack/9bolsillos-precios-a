@@ -840,7 +840,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
     const p = E.length ? have / E.length * 100 : 0;
     const xg = X.filter(e => inGoal(e.c, opts.count)), xh = xg.filter(owns).length;
     headEl.innerHTML = `<div class="between"><b>${MASTER ? 'Máster set: ' : ''}Tienes ${have} de ${E.length}${MASTER ? ' versiones' : ''}</b><b class="up" style="font-size:22px">${Math.round(p)} %</b></div>
-      ${goal ? `<span class="muted" style="font-size:13px">Base ${have - xh}/${E.length - xg.length} (numeración ${opts.count}, sin reverse)${X.length ? ` · ★ raras ${xh}/${xg.length} de ${X.length}` : ''}</span>` : ''}
+      ${goal ? `<span class="muted" style="font-size:13px">Base ${have - xh}/${E.length - xg.length} (numeración ${opts.count}, sin reverse)${X.length ? (xg.length ? ` · ★ raras: tienes ${xh} de las ${xg.length} elegidas (hay ${X.length})` : ` · ${X.length} raras fuera de la numeración: marca con ★ las que quieras`) : ''}</span>` : ''}
       <div class="bar"><div style="width:${p}%"></div></div>
       <div class="between muted" style="flex-wrap:wrap"><span>Tu parte vale <b style="color:var(--tx)">${eur(val)}</b></span><span>Completarlo hoy: <b style="color:var(--tx)">${eur(missCost)}</b></span></div>
       ${key.startsWith('set:') && missCost > 0 ? finishLine(missCost, E.length - have) : ''}
