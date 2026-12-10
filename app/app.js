@@ -626,7 +626,7 @@ const baseVs = vs => { const n = (vs || []).filter(v => !isRevHolo(v)); return n
 const bestBaseV = vs => baseVs(vs).slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0];
 // Progreso del máster set: versiones que tienes de todas las que cuentan en ese set
 function masterProgress(setId) {
-  const cards = q(`SELECT c.card_id, c.set_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?`, [setId]).filter(c => !hiddenCard(c));
+  const cards = q(`SELECT c.card_id, c.set_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?`, [setId]).filter(c => !hiddenCard(c));
   const vm = variantsOf(cards.map(c => c.card_id));
   let have = 0, total = 0;
   cards.forEach(c => { const ks = ownedKeys(c.card_id, vm[c.card_id]);
@@ -640,7 +640,7 @@ function setMoney(setIds) {
   if (SET_MONEY.stamp !== stamp) SET_MONEY = { stamp, map: {} };
   const need = setIds.filter(id => !(id in SET_MONEY.map));
   if (need.length) {
-    const cards = q(`SELECT c.card_id, c.set_id, c.local_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id)
+    const cards = q(`SELECT c.card_id, c.set_id, c.local_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es FROM cards c JOIN sets s USING(set_id)
       WHERE c.set_id IN (${need.map(() => '?').join(',')})`, need).filter(c => !hiddenCard(c) && (isMasterSet(c.set_id) || inGoal(c)));
     const vm = variantsOf(cards.map(c => c.card_id));
     need.forEach(id => SET_MONEY.map[id] = { total: 0, have: 0 });
@@ -667,9 +667,14 @@ function viewSets() {
   if (setsFilter === 'sealed') { viewSealed(true); return; }
   const rows = q(`SELECT s.set_id, s.lang, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) name, s.serie, s.release_date, ${ABBR()} abbr,
     (SELECT COUNT(*) FROM cards c WHERE c.set_id = s.set_id) n, s.card_count cc,
-    (SELECT COUNT(*) FROM cards c WHERE c.set_id = s.set_id AND (s.card_count = 0 OR (c.local_id GLOB '[0-9]*' AND CAST(c.local_id AS INTEGER) <= s.card_count))) nb,
+    (SELECT COUNT(*) FROM cards c WHERE c.set_id = s.set_id AND (s.card_count = 0 OR (c.local_id GLOB '[0-9]*' AND CAST(c.local_id AS INTEGER) <= s.card_count))
+      AND (? OR NOT (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))))) nb,
+    (SELECT COUNT(*) FROM cards c WHERE c.set_id = s.set_id AND (? OR NOT (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))))) nv,
     (SELECT image_base FROM cards c WHERE c.set_id = s.set_id LIMIT 1) ib
-    FROM sets s WHERE n > 0 ORDER BY s.release_date DESC, s.set_id`);
+    FROM sets s WHERE n > 0 AND nv > 0 ORDER BY s.release_date DESC, s.set_id`, [SHOW_NON_ES ? 1 : 0, SHOW_NON_ES ? 1 : 0]);
+  // Sets que no salieron en español (sin nombre en español y sin ninguna carta en español, p. ej. McDonald's 2019 en inglés o en francés)
+  // no se listan si ocultas esas cartas. Si el set sí salió en español pero TCGdex no tiene sus cartas traducidas
+  // (Destinos Ocultos, Celebraciones…), no se oculta ninguna.
   const ownCount = {}; Object.values(COL.cards).forEach(e => ownCount[e.set] = (ownCount[e.set] || 0) + 1);
   // Base: las que tienes dentro de la numeración; raras: las de fuera que tienes o has marcado con ★
   const G = {}, gid = [...new Set(Object.keys(COL.cards).concat(Object.keys(COL.picks || {}), [...wantIds()]))];
@@ -765,7 +770,7 @@ function binderSpot(akey, idx) { const n = idx + (((COL.binders || {})[akey] || 
 const spotTxt = s => `página ${s.page} · fila ${s.row} · bolsillo ${s.col}`;
 // Orden físico de un set: por número, sin lo que tienes oculto
 function setBinderIds(setId) {
-  return q(`SELECT c.card_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?
+  return q(`SELECT c.card_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?
     ORDER BY CAST(c.local_id AS INTEGER), c.local_id`, [setId]).filter(c => !hiddenCard(c)).map(c => c.card_id);
 }
 function binderChanges(akey, ids, label) {
@@ -916,7 +921,7 @@ function viewSet(setId) {
   const s = q(`SELECT set_id, lang, COALESCE(name_es,name_en,name_ja,name_local) name, serie, release_date, card_count, cm_expansion_id, ${ABBR()} abbr FROM sets s WHERE set_id=?`, [setId])[0];
   if (!s) { $view.innerHTML = '<p>Set no encontrado.</p>'; return; }
   const cards = q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base,
-    (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?
+    (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?
     ORDER BY CAST(c.local_id AS INTEGER), c.local_id`, [setId]);
   const ib = (cards.find(c => c.image_base) || {}).image_base;
   const vmap = variantsOf(cards.map(c => c.card_id));
@@ -1138,7 +1143,7 @@ function viewIllustrator(name) {
   const ord = (window.ORDEN || {})[name.toLowerCase()];
   if (ord && illLang === ord.lang && illOrden) { viewOrden(name, ord); const sim = similarSection(name); if (sim) $view.querySelector('.stack').insertAdjacentHTML('beforeend', sim); return; }
   const cards = q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, s.release_date,
-    (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es,
+    (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es,
     COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id)
     WHERE c.illustrator = ? COLLATE NOCASE AND ${langCond(illLang)} ORDER BY s.release_date, s.set_id, CAST(c.local_id AS INTEGER)`, [name]);
   const vmap = variantsOf(cards.map(c => c.card_id));
@@ -2260,7 +2265,7 @@ function komiyaOwnedCount() {
   return o.cartas.filter(e => ordenOwned('Tomokazu Komiya', e)).length;
 }
 function setProgress(setId) {
-  const cards = q(`SELECT c.card_id, c.set_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?`, [setId]).filter(c => !hiddenCard(c));
+  const cards = q(`SELECT c.card_id, c.set_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id=?`, [setId]).filter(c => !hiddenCard(c));
   const vm = variantsOf(cards.map(c => c.card_id)); let have = 0, miss = 0;
   cards.forEach(c => { if (COL.cards[c.card_id]) have++; else { const p = (vm[c.card_id] || []).map(vPrice).filter(x => x != null).sort((a, b) => a - b)[0]; miss += p || 0; } });
   return { have, total: cards.length, miss };
@@ -2477,7 +2482,7 @@ function paintSet(setId) {
 function setCostHistory(setId) {
   if (!HAS_HISTORY) return [];
   const cc = setCount(setId), master = isMasterSet(setId);
-  const cards = q(`SELECT c.card_id, c.set_id, c.local_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019') no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id = ?`, [setId])
+  const cards = q(`SELECT c.card_id, c.set_id, c.local_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es FROM cards c JOIN sets s USING(set_id) WHERE c.set_id = ?`, [setId])
     .filter(c => !hiddenCard(c) && (master || inGoal(c, cc)));
   const vm = variantsOf(cards.map(c => c.card_id)), items = [];
   cards.forEach(c => { const vs = vm[c.card_id] || [];
