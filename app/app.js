@@ -26,11 +26,12 @@ function img(base, cls = 'thumb', alt = '', cardId = null) { return cardId && CU
 const CUSTOM_IMG = {};
 // Logo del set: misma carpeta que las imágenes de sus cartas en TCGdex (logo.webp); español con respaldo en inglés
 function setLogo(base, cls, name = '', setId = '') {
-  // Logo del set: TCGdex en español → TCGdex en inglés → CollectHolo (para los sets nuevos) → distintivo con el nombre
+  // Logo del set: el publicado por la web (logos.py) → TCGdex en español → TCGdex en inglés → distintivo con el nombre
   const dir = base ? base.replace(/\/[^/]+$/, '') : '';
+  // Primero el logo que la web ya ha comprobado y publicado para este set (logos.py: todos los sets tienen uno)
   const own = [].concat((window.SET_LOGOS || {})[setId] || []);
-  const urls = (window.LOGO_FIRST || []).includes(setId) ? own   // sets extra (reimpresiones): su logo, no el del set original
-    : (dir ? (dir.includes('/en/') ? [dir.replace('/en/', '/es/') + '/logo.webp', dir + '/logo.webp'] : [dir + '/logo.webp']) : []).concat(own);
+  const urls = own.concat((window.LOGO_FIRST || []).includes(setId) ? []   // sets extra (reimpresiones): su logo, no el del set original
+    : (dir ? (dir.includes('/en/') ? [dir.replace('/en/', '/es/') + '/logo.webp', dir + '/logo.webp'] : [dir + '/logo.webp']) : []));
   const badge = `<span class="fbn logofb ${cls === 'biglogo' ? 'big' : ''}" ${urls.length ? 'style="display:none"' : ''}>${esc(name)}</span>`;
   if (!urls.length) return badge;
   return `<img class="${cls}" loading="lazy" alt="" src="${esc(urls[0])}" data-fb="${esc(urls.slice(1).join('|'))}" onerror="${LOGO_ERR}">` + badge;
@@ -929,7 +930,7 @@ function viewSet(setId) {
     <div class="row"><a href="#/sets" class="pill" style="display:flex;align-items:center">←</a></div>
     <div class="sethero ${MASTER ? 'master' : ''}"><div class="herologo">${setLogo(ib, 'biglogo', s.name, s.set_id)}${MASTER ? `<span class="mbadge">${ico('crown', 14)} Máster set</span>` : ''}</div><div class="col" style="align-items:center;text-align:center"><h1>${esc(s.name)}${s.abbr ? ` <span class="abbr big">${esc(s.abbr)}</span>` : ''}</h1><span class="muted">${esc(s.serie)} · ${esc(s.release_date || '')} · ${esc(LANGS[s.lang] || s.lang)}</span></div></div>
     ${sealed.length ? `<div class="tbrow">${seg('stab', [['cards', 'Cartas'], ['sealed', `Sellado · ${sealed.filter(x => { const t = cmSealedType(x); return t && t !== 'other'; }).length}`]], SET_TAB)}<span></span></div>` : ''}
-    ${SET_TAB === 'sealed' && sealed.length ? `<div class="sgal sgal1">${sealedGallery(sealed.map(x => Object.assign(x, { cm_expansion_id: s.cm_expansion_id })), ib, s.name)}</div>
+    ${SET_TAB === 'sealed' && sealed.length ? `<div class="sgal sgal1">${sealedGallery(sealed.map(x => Object.assign(x, { cm_expansion_id: s.cm_expansion_id, set_id: x.set_id || s.set_id })), ib, s.name)}</div>
       <p class="muted">Fotos: WikiDex. Precio: tendencia en Cardmarket. Toca un producto para ver su evolución, poner tu foto o lo que pagaste.</p></div>` : `
     <div class="card col" style="gap:8px" id="sethead"></div>
     <div id="setcost"></div>
@@ -970,7 +971,7 @@ function sealedArt(x, logoBase, cls = 'sealart') {
   const key = 'sealed:' + x.cm_product_id;
   if (CUSTOM_IMG[key]) return `<div class="${cls}"><img src="${CUSTOM_IMG[key]}" alt="" style="width:100%;height:100%;object-fit:contain"></div>`;
   return `<div class="${cls}"><svg viewBox="0 0 120 142" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%">${sealedShape(x.category)}</svg>
-    <div class="seallogo">${setLogo(logoBase, 'setlogo', x.set_name || '')}</div>
+    <div class="seallogo">${setLogo(logoBase, 'setlogo', x.set_name || '', x.set_id || '')}</div>
     <span class="sealtype">${esc(SEALED_LABEL[x.category] || x.category.replace('Pokémon ', ''))}</span></div>`;
 }
 /* ---------- producto sellado del set: tipos, nombres en español y fotos (WikiDex, ver sellado.py) ---------- */

@@ -145,7 +145,11 @@ def self_host(urls, sub):
         out = dict(ex.map(one, urls.items()))
     print(f"Imágenes {sub}: {sum(1 for v in out.values() if v.startswith('img/'))}/{len(out)} publicadas en la web")
     return out
-_logos = self_host(_logos, "logos")
+# Un logo para cada set (logos.py): comprobado, publicado aquí y, si no existe en ninguna fuente, dibujado
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import logos as _lg
+_logos = _lg.completar(a.db, a.out, propios=_logos, primero=_logo_first, ch_logos=_logos)
 _imgs = self_host(_imgs, "cartas")
 _orden = {}
 if os.path.exists(orden_path):
