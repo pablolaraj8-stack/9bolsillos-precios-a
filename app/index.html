@@ -381,10 +381,42 @@ ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;l
 .holo{position:relative;display:inline-block;line-height:0;border-radius:14px;transform:perspective(900px) rotateX(var(--rx,0)) rotateY(var(--ry,0));transition:transform .18s ease-out;will-change:transform;touch-action:pan-y}
 .holo>.hero{display:block}
 .holo i{position:absolute;inset:0;border-radius:14px;pointer-events:none;transition:opacity .25s}
-.holo .hshine{mix-blend-mode:color-dodge;opacity:calc(var(--o,.4) * .5);background:repeating-linear-gradient(115deg,#ff3c9f 0%,#ffd23c 6%,#3cffb4 12%,#3cc8ff 18%,#b43cff 24%,#ff3c9f 30%);background-size:400% 400%;background-position:var(--mx,50%) var(--my,50%);filter:saturate(1.2) brightness(.75)}
-.holo.rev .hshine{opacity:calc(var(--o,.4) * .3);background-size:250% 250%}
-.holo.ultra .hshine{opacity:calc(var(--o,.4) * .7);background-image:repeating-linear-gradient(115deg,#ff3c9f 0%,#ffd23c 5%,#3cffb4 10%,#3cc8ff 15%,#b43cff 20%,#ff3c9f 25%),radial-gradient(circle at 30% 30%,#fff3 0 1px,transparent 2px);background-size:400% 400%,9px 9px}
-.holo .hglare{mix-blend-mode:overlay;opacity:var(--o,.4);background:radial-gradient(circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.75),rgba(255,255,255,.1) 35%,transparent 60%)}
+/* texturas: cada carta brilla como su lámina real (rareza + tipo de lámina de la versión) */
+.holo{--sheen:linear-gradient(115deg,transparent 22%,#ff5f9e 31%,#ffd75f 38%,#5fffb4 45%,#5fd4ff 52%,#b45fff 59%,transparent 68%) var(--mx,50%) var(--my,50%)/260% 260%;
+  --gl:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 14 -9.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");--gr:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='2' seed='2'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.6 -.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");--par:calc(var(--px,50) * -.5px) calc(var(--py,50) * -.5px)}
+.holo .hshine{mix-blend-mode:color-dodge;opacity:calc(var(--o,.4) * var(--k,.5));filter:brightness(.85) contrast(1.25) saturate(1.15)}
+.holo .hglare{mix-blend-mode:overlay;opacity:var(--o,.4);background:radial-gradient(circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.7),rgba(255,255,255,.08) 35%,transparent 60%)}
+/* zona que brilla: solo la ilustración (holo), todo menos la ilustración (reverse) o la carta entera */
+.holo.a-art .hshine{-webkit-mask-image:linear-gradient(90deg,#0000 var(--ax),#000 0 calc(var(--ax) + var(--aw)),#0000 0),linear-gradient(180deg,#0000 var(--ay),#000 0 calc(var(--ay) + var(--ah)),#0000 0);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,#0000 var(--ax),#000 0 calc(var(--ax) + var(--aw)),#0000 0),linear-gradient(180deg,#0000 var(--ay),#000 0 calc(var(--ay) + var(--ah)),#0000 0);mask-composite:intersect}
+.holo.a-noart .hshine{-webkit-mask-image:linear-gradient(90deg,#000 var(--ax),#0000 0 calc(var(--ax) + var(--aw)),#000 0),linear-gradient(180deg,#000 var(--ay),#0000 0 calc(var(--ay) + var(--ah)),#000 0);mask-image:linear-gradient(90deg,#000 var(--ax),#0000 0 calc(var(--ax) + var(--aw)),#000 0),linear-gradient(180deg,#000 var(--ay),#0000 0 calc(var(--ay) + var(--ah)),#000 0);mask-composite:add}
+/* holo clásico: franjas verticales de arcoíris que se desplazan */
+.fx-beam .hshine{--k:.45;background:repeating-linear-gradient(90deg,#ff5f9e 0%,#ffd75f 2.5%,#5fffb4 5%,#5fd4ff 7.5%,#b45fff 10%,#ff5f9e 12.5%) calc(var(--px,50) * 1%) 0/300% 100%,linear-gradient(180deg,#0000,#0006 50%,#0000) 0 calc(var(--py,50) * 1%)/100% 300%}
+/* reverse normal: barrido suave con grano fino */
+.fx-sheen .hshine{--k:.45;background:var(--gr) var(--par)/160px,var(--sheen)}
+/* cosmos: círculos de colores */
+.fx-cosmos .hshine{--k:.6;background:radial-gradient(circle,#fff 0 1.4px,#0000 2.4px) var(--par)/11px 11px,radial-gradient(circle,#ffd75f 0 2.6px,#0000 3.6px) 5px 7px/23px 19px,radial-gradient(circle,#5fd4ff 0 3.6px,#0000 4.6px) 13px 3px/31px 29px,radial-gradient(circle,#ff5f9e 0 2px,#0000 3px) 3px 15px/17px 27px,var(--sheen)}
+/* hielo roto: facetas */
+.fx-ice .hshine{--k:.55;background:repeating-conic-gradient(from 10deg at 30% 60%,#fff8 0 9deg,#0000 9deg 27deg) var(--par)/38px 46px,repeating-conic-gradient(from 55deg at 70% 30%,#fff6 0 7deg,#0000 7deg 23deg) 9px 13px/53px 41px,var(--sheen)}
+/* galaxia / purpurina */
+.fx-galaxy .hshine{--k:.6;background:var(--gl) var(--par)/120px,var(--gl) 40px 70px/200px,var(--sheen)}
+/* reverse con patrón de Poké Ball (y Master Ball, Energía…) */
+.fx-ball .hshine{--k:.5;background:radial-gradient(circle,#0000 0 4.5px,#fffa 5px 6px,#0000 6.5px 10.5px,#fffa 11px 12px,#0000 12.5px) var(--par)/30px 30px,linear-gradient(#0000 14px,#fff6 14px 16px,#0000 16px) var(--par)/30px 30px,var(--sheen)}
+/* dorada (híper raras): oro metálico con purpurina */
+.fx-gold .hshine{--k:.85;mix-blend-mode:overlay;background:var(--gl) var(--par)/110px,linear-gradient(115deg,#6b4b10 10%,#f6d77a 30%,#a87a22 45%,#fff1b8 55%,#8a6418 70%,#f6d77a 85%) var(--mx,50%) var(--my,50%)/300% 300%}
+/* secreta arcoíris: tonos pastel con purpurina */
+.fx-rainbow .hshine{--k:.5;background:var(--gl) var(--par)/120px,linear-gradient(125deg,#ffb3d9 0%,#fff2a8 18%,#b8ffd9 36%,#a8e6ff 54%,#d6b3ff 72%,#ffb3d9 90%) var(--mx,50%) var(--my,50%)/300% 300%}
+/* ilustración rara: grano de papel y reflejo suave en toda la carta */
+.fx-illus .hshine{--k:.42;background:var(--gr) var(--par)/150px,var(--sheen)}
+/* grabada (ultra raras, ilustración especial, VMAX/VSTAR): líneas cruzadas en relieve */
+.fx-etched .hshine{--k:.55;background:repeating-linear-gradient(45deg,#fff7 0 1px,#0000 1px 5px) var(--par),repeating-linear-gradient(-45deg,#fff7 0 1px,#0000 1px 5px) var(--par),var(--sheen)}
+/* V y ex: rayos diagonales de arcoíris */
+.fx-sun .hshine{--k:.5;background:repeating-linear-gradient(45deg,#0004 0 1px,#0000 1px 3px),repeating-linear-gradient(135deg,#ff5f9e 0%,#ffd75f 2.5%,#5fffb4 5%,#5fd4ff 7.5%,#b45fff 10%,#ff5f9e 12.5%) var(--mx,50%) var(--my,50%)/400% 400%}
+/* variocolor: purpurina plateada */
+.fx-shiny .hshine{--k:.6;background:var(--gl) var(--par)/80px,var(--gl) 30px 50px/130px,linear-gradient(115deg,#0000 35%,#c8d0dc 50%,#0000 65%) var(--mx,50%) var(--my,50%)/250% 250%}
+/* radiante: rombos */
+.fx-radiant .hshine{--k:.55;background:repeating-linear-gradient(60deg,#fff8 0 2px,#0000 2px 14px) var(--par),repeating-linear-gradient(-60deg,#fff8 0 2px,#0000 2px 14px) var(--par),var(--sheen)}
+/* metálica: cepillado con reflejo */
+.fx-metal .hshine{--k:.7;mix-blend-mode:overlay;background:repeating-linear-gradient(90deg,#fff3 0 1px,#0000 1px 3px),linear-gradient(115deg,#0000 30%,#fff 50%,#0000 70%) var(--mx,50%) var(--my,50%)/250% 250%}
 /* carta conseguida: se colorea con un destello */
 .tile.gotfx .img img{animation:gotcol .7s ease-out}
 .tile.gotfx .img::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.75) 50%,transparent 65%);background-size:250% 100%;animation:gotshine .8s ease-out .15s both}

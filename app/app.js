@@ -489,20 +489,37 @@ function wireChart(root, onPoint) {
 }
 /* ---------- detalles visuales: brillo holo, carta conseguida, set completo ---------- */
 const REDUCED = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
-const NOHOLO = ['common', 'uncommon', 'común', 'poco común', 'none', ''];
-function holoKind(c, v) {
-  if (v && isRevHolo(v)) return 'rev';
-  const r = (c.rarity || '').toLowerCase();
-  if (!NOHOLO.includes(r)) return /illustration|ilustraci|hyper|híper|secret|secreta|special|especial|ultra|gold|dorada|shiny|variocolor/.test(r) ? 'ultra' : 'rare';
-  return v && /holo/i.test(v.variant || '') ? 'rare' : '';
+// Textura holo de cada carta, según su rareza y el tipo de lámina de la versión (como en la carta física).
+// Devuelve "textura zona": zona = art (solo la ilustración), noart (todo menos la ilustración, reverse) o full (carta entera).
+const BALLS = ['pokeball', 'friendball', 'loveball', 'quickball', 'masterball', 'duskball', 'energy', 'team-rocket', 'league', 'player-reward'];
+function holoStyle(c, v) {
+  const r = (c.rarity || '').toLowerCase(), f = (v && v.foil) || '', vr = (v && v.variant) || '';
+  if (vr === 'reverse') return (BALLS.includes(f) ? 'ball' : f === 'cosmos' ? 'cosmos' : f === 'cracked-ice' ? 'ice' : ['galaxy', 'tinsel', 'firework'].includes(f) ? 'galaxy' : 'sheen') + ' noart';
+  if (vr === 'metal') return 'metal full';
+  if (vr === 'lenticular') return 'rainbow full';
+  if (/hyper|gold/.test(r) || f === 'gold') return 'gold full';
+  if (/special illustration|mega attack/.test(r)) return 'etched full';
+  if (/illustration|character (super )?rare/.test(r)) return 'illus full';
+  if (/shiny|shining/.test(r)) return 'shiny full';
+  if (/secret|black white|futuristic|amazing|rgb/.test(r) || f === 'rainbow') return 'rainbow full';
+  if (/radiant/.test(r)) return 'radiant full';
+  if (/ace spec/.test(r)) return 'galaxy full';
+  if (/ultra rare|full art|vmax|vstar|triple/.test(r)) return 'etched full';
+  if (/holo rare v\b|double rare|legend/.test(r)) return 'sun full';
+  const holo = /holo|lv\.x|prime|classic/.test(r) || vr === 'holo';
+  if (!holo) return '';
+  return (f === 'cosmos' ? 'cosmos' : f === 'cracked-ice' ? 'ice' : f === 'galaxy' || f === 'tinsel' ? 'galaxy' : 'beam') + ' art';
 }
+// Ventana de la ilustración: las cartas antiguas la tienen algo más pequeña
+const artBox = d => (d || '9999') < '2003' ? '--ax:11.5%;--ay:10%;--aw:77%;--ah:36.5%' : '--ax:8%;--ay:10.5%;--aw:84%;--ah:39.5%';
 let ORI_ON = false, ORI_EL = null;
 function holoFx(im) {
   const kind = im.dataset.holo; im.classList.add('hfx'); if (!kind || REDUCED) return;
-  const w = document.createElement('span'); w.className = 'holo ' + kind; im.replaceWith(w); w.appendChild(im);
+  const [fx, area] = kind.split(' '), box = im.dataset.box || '';
+  const w = document.createElement('span'); w.className = `holo fx-${fx} a-${area}`; im.replaceWith(w); w.appendChild(im);
   w.insertAdjacentHTML('beforeend', '<i class="hshine"></i><i class="hglare"></i>');
   const set = (x, y, o = 1) => { x = Math.max(0, Math.min(1, x)); y = Math.max(0, Math.min(1, y));
-    w.style.cssText = `--mx:${(x * 100).toFixed(1)}%;--my:${(y * 100).toFixed(1)}%;--rx:${((y - .5) * -12).toFixed(2)}deg;--ry:${((x - .5) * 16).toFixed(2)}deg;--o:${o}`; };
+    w.style.cssText = `${box};--mx:${(x * 100).toFixed(1)}%;--my:${(y * 100).toFixed(1)}%;--px:${(x * 100).toFixed(1)};--py:${(y * 100).toFixed(1)};--rx:${((y - .5) * -12).toFixed(2)}deg;--ry:${((x - .5) * 16).toFixed(2)}deg;--o:${o}`; };
   const rest = () => set(.5, .5, .4);
   w.addEventListener('pointermove', ev => { const r = w.getBoundingClientRect(); set((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height); });
   w.addEventListener('pointerleave', rest); w.addEventListener('pointercancel', rest);
@@ -1550,7 +1567,7 @@ function trainerAfter(c) {
   loadTrainers().then(() => { const el = document.getElementById('tinfo'); if (!el) return; const h = trainerInfoHTML(c); if (h) { el.innerHTML = h; el.style.display = ''; } });
 }
 function viewCard(cardId) {
-  const c = q(`SELECT c.*, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, s.region, s.card_count, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE card_id=?`, [cardId])[0];
+  const c = q(`SELECT c.*, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, s.region, s.card_count, s.release_date set_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE card_id=?`, [cardId])[0];
   if (!c) { $view.innerHTML = '<p>Carta no encontrada.</p>'; return; }
   const vs = variantsOf([cardId])[cardId] || [];
   const e = COL.cards[cardId];
@@ -1572,7 +1589,7 @@ function viewCard(cardId) {
     $view.innerHTML = `<div class="stack cardpage">
       <div class="grabber" aria-hidden="true"></div>
       <div class="row"><a href="#/set/${encodeURIComponent(c.set_id)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}${c.rarity && c.rarity !== 'None' ? ' · ' + esc(c.rarity) : ''}</span></div>
-      <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoKind(c, sel)}" `)}
+      <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoStyle(c, sel)}" data-box="${artBox(c.set_date)}" `)}
         <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
         <div class="big">${eur(p)}</div>${pcm == null ? (manualOf(cardId) != null
           ? `<span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
