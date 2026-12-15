@@ -2768,6 +2768,59 @@ function viewMissing(setId) {
 }
 
 /* ---------- lista de venta ---------- */
+/* ---------- ventas y beneficio (con contador DAC7) ---------- */
+const DAC7_OPS = 30, DAC7_EUR = 2000, PLATS = ['Cardmarket', 'Wallapop', 'Vinted', 'eBay', 'En mano'];
+const FEES = { Cardmarket: 0.05 };   // comisión aproximada al vendedor particular
+function salePlatform() {
+  const v = prompt(`¿Dónde? Escribe el número:\n${PLATS.map((x, i) => `${i + 1}. ${x}`).join('\n')}`, '1');
+  if (v === null) return null;
+  return PLATS[(parseInt(v, 10) || 1) - 1] || PLATS[0];
+}
+function saleDesc(id) {
+  const r = q(`SELECT ${NAME} name, c.local_id, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id=?`, [id])[0];
+  return r ? `${r.name} (${r.set_name} ${r.local_id})` : id;
+}
+function addSale(o) {
+  COL.sales ||= [];
+  const fee = o.price != null ? Math.round(o.price * o.qty * (FEES[o.platform] || 0) * 100) / 100 : 0;
+  COL.sales.push({ id: Date.now(), date: new Date().toISOString().slice(0, 10), fee, ...o });
+}
+function viewSales(yr) {
+  const S = COL.sales || [], years = [...new Set([new Date().getFullYear(), ...S.map(x => +x.date.slice(0, 4))])].sort((a, b) => b - a);
+  const Y = +yr || years[0], L = S.filter(x => +x.date.slice(0, 4) === Y).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const inc = L.reduce((t, x) => t + (x.price || 0) * x.qty, 0), fees = L.reduce((t, x) => t + (x.fee || 0), 0);
+  const known = L.filter(x => x.cost != null), gain = known.reduce((t, x) => t + ((x.price || 0) - x.cost) * x.qty - (x.fee || 0), 0);
+  const byP = {}; L.forEach(x => { const b = byP[x.platform] ||= { ops: 0, eur: 0 }; b.ops += 1; b.eur += (x.price || 0) * x.qty; });
+  const bar = (v, max) => `<div style="height:6px;border-radius:3px;background:var(--bg3);overflow:hidden"><div style="height:100%;width:${Math.min(100, v / max * 100)}%;background:${v >= max ? 'var(--down)' : v >= max * 0.8 ? '#E3B341' : 'var(--up)'}"></div></div>`;
+  const dac = Object.entries(byP).filter(([p]) => p !== 'En mano').map(([p, b]) => {
+    const over = b.ops >= DAC7_OPS || b.eur > DAC7_EUR, near = !over && (b.ops >= DAC7_OPS * 0.8 || b.eur > DAC7_EUR * 0.8);
+    return `<div class="col" style="gap:4px"><div class="row"><b style="flex:1">${esc(p)}</b><span class="${over ? 'down' : near ? '' : 'muted'}">${over ? 'Informará a Hacienda' : near ? 'Cerca del límite' : 'Por debajo'}</span></div>
+      <span class="muted">${b.ops} de ${DAC7_OPS} ventas</span>${bar(b.ops, DAC7_OPS)}<span class="muted">${eur(b.eur)} de ${eur(DAC7_EUR)}</span>${bar(b.eur, DAC7_EUR)}</div>`; }).join('');
+  $view.innerHTML = `<div class="stack"><div class="row"><a href="#/more" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Ventas</h1>
+      <select id="sy">${years.map(y => `<option ${y === Y ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+    <div class="card col" style="gap:6px"><span class="muted">Beneficio en ${Y}${known.length < L.length ? ` · de ${known.length} de ${L.length} ventas con precio de compra` : ''}</span>
+      <div class="big ${gain >= 0 ? 'up' : 'down'}">${gain >= 0 ? '+' : '−'}${eur(Math.abs(gain))}</div>
+      <span class="muted">${L.length} venta${L.length === 1 ? '' : 's'} · ingresos ${eur(inc)}${fees ? ` · comisiones ${eur(fees)}` : ''}</span></div>
+    ${dac ? `<div class="card col" style="gap:12px"><b>Contador DAC7 de ${Y}</b>${dac}
+      <span class="muted" style="font-size:13px">Cada plataforma informa a Hacienda si en el año llegas a ${DAC7_OPS} ventas o pasas de ${eur(DAC7_EUR)}. Eso no es un impuesto: solo tributa el beneficio (lo que ganas sobre lo que te costó), y se declara en la Renta. Las ventas "En mano" no cuentan.</span></div>` : ''}
+    <button class="btn sec" id="addsale">Apuntar una venta</button>
+    ${L.length ? `<div class="list">${L.map(x => { const g = x.cost != null ? ((x.price || 0) - x.cost) * x.qty - (x.fee || 0) : null;
+      return `<div class="item"><div class="col" style="flex:1;min-width:0;gap:2px"><b class="ell">${esc(x.desc)}${x.qty > 1 ? ` ×${x.qty}` : ''}</b><span class="muted">${esc(x.date.split('-').reverse().join('/'))} · ${esc(x.platform)}${x.cost != null ? ` · te costó ${eur(x.cost * x.qty)}` : ''}</span></div>
+        <div class="col" style="align-items:flex-end;gap:2px"><b>${eur((x.price || 0) * x.qty)}</b>${g != null ? `<span class="${g >= 0 ? 'up' : 'down'}">${g >= 0 ? '+' : '−'}${eur(Math.abs(g))}</span>` : ''}</div>
+        <button class="pill" data-delsale="${x.id}" aria-label="Borrar">✕</button></div>`; }).join('')}</div>`
+      : '<div class="card muted">Aún no has apuntado ventas este año. Cuando marques algo como "Vendida" en tu lista de venta se apunta aquí solo.</div>'}</div>`;
+  document.getElementById('sy').onchange = ev => viewSales(ev.target.value);
+  document.getElementById('addsale').onclick = () => {
+    const d = prompt('¿Qué has vendido?'); if (!d) return;
+    const pv = prompt('¿Por cuánto? (€ en total)'); if (pv === null) return;
+    const cv = prompt('¿Cuánto te costó? (€ en total, déjalo vacío si no lo sabes)', ''); if (cv === null) return;
+    const plat = salePlatform(); if (plat === null) return;
+    addSale({ desc: d.trim(), qty: 1, price: parseNum(pv), cost: cv.trim() ? parseNum(cv) : null, platform: plat });
+    saveCol(); toast('Venta apuntada'); viewSales(Y);
+  };
+  $view.querySelectorAll('[data-delsale]').forEach(b => b.onclick = () => { if (!confirm('¿Borrar esta venta? (no devuelve la carta a tu colección)')) return; COL.sales = (COL.sales || []).filter(x => String(x.id) !== b.dataset.delsale); saveCol(); viewSales(Y); });
+}
+
 function viewSell() {
   const ids = Object.keys(COL.sell), vm = variantsOf(ids);
   const info = {}; if (ids.length) q(`SELECT c.card_id, ${NAME} name, c.name_en, c.local_id, c.rarity, c.image_base, s.card_count, s.lang, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name, s.name_en set_en FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${ids.map(() => '?').join(',')})`, ids).forEach(r => info[r.card_id] = r);
@@ -2794,9 +2847,13 @@ function viewSell() {
   $view.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { delete COL.sell[b.dataset.rm]; saveCol(); viewSell(); });
   $view.querySelectorAll('[data-sold]').forEach(b => b.onclick = () => {
     const id = b.dataset.sold, e = COL.sell[id], c = COL.cards[id];
-    if (!confirm('¿Marcar como vendida? Se quita de la lista de venta y se descuenta de tu colección.')) return;
+    const qn = e.qty || 1, pv = prompt(`¿Por cuánto la has vendido? (€ por unidad${qn > 1 ? `, ${qn} uds` : ''})`, e.price != null ? String(e.price).replace('.', ',') : '');
+    if (pv === null) return;
+    const plat = salePlatform(); if (plat === null) return;
+    const bs = (c ? copiesOf(id).slice(0, qn) : []).map(x => x.buy).filter(x => x != null);
+    addSale({ desc: saleDesc(id), qty: qn, price: parseNum(pv), cost: bs.length ? bs.reduce((t, x) => t + x, 0) / bs.length : null, platform: plat, card: id });
     if (c) { c.qty = (c.qty || 1) - (e.qty || 1); if (c.copies) c.copies.splice(0, e.qty || 1); if (c.qty <= 0) delete COL.cards[id]; }
-    delete COL.sell[id]; saveCol(); toast('Vendida'); viewSell();
+    delete COL.sell[id]; saveCol(); toast('Vendida y apuntada en Ventas'); viewSell();
   });
   $view.querySelectorAll('[data-wall]').forEach(b => b.onclick = async () => {
     const r = rows.find(x => x.id === b.dataset.wall);
@@ -3202,7 +3259,8 @@ function viewMore() {
       ${grow('#/intercambio', 'cart', '#2F9BF0', 'Lista de intercambio', 'Tus repetidas y lo que buscas')}
       ${grow('#/regalos', 'present', '#E3B341', 'Lista de regalos', 'Ideas por precio para la familia')}
       ${grow('#/vender', 'chart', '#2FB57A', 'Momento de vender', 'Repetidas y las que más han subido')}
-      ${grow('#/sell', 'tag', '#D5527F', 'Lista de venta', pl(n('sell'), 'carta', 'cartas'))}</div></div>
+      ${grow('#/sell', 'tag', '#D5527F', 'Lista de venta', pl(n('sell'), 'carta', 'cartas'))}
+      ${grow('#/ventas', 'tag', '#30A46C', 'Ventas y beneficio', 'Lo que has ganado y el contador de Hacienda (DAC7)')}</div></div>
     <div class="gsec"><span class="ghead">App</span><div class="group">
       ${grow('#/avisos', 'bell', '#F59E0B', 'Avisos', 'Qué te llega al móvil')}
       ${grow('#/widget', 'stats', '#5B8DEF', 'Widget', 'Tu colección en la pantalla de inicio')}
@@ -3561,7 +3619,7 @@ function route() {
   ordenAuto();
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   const [, a, b] = h.split('/');
-  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', sinimagen: 'more', etiquetas: 'more' }[a || ''] || 'home';
+  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', ventas: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', sinimagen: 'more', etiquetas: 'more' }[a || ''] || 'home';
   $tabs.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.t === tab));
   window.scrollTo(0, 0);
   $view.classList.remove('vin'); void $view.offsetWidth; $view.classList.add('vin');   // entrada suave de cada pantalla
@@ -3594,6 +3652,7 @@ function route() {
     else if (a === 'avisos') viewAvisos();
     else if (a === 'papelera') viewTrash();
     else if (a === 'vender') viewSellNow();
+    else if (a === 'ventas') viewSales(b);
     else if (a === 'centrado') viewCentering(b);
     else if (a === 'widget') viewWidget();
     else if (a === 'faltas') viewMissing(b);

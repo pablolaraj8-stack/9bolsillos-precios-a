@@ -237,7 +237,7 @@ def run(a, db, subs, users, webpush, WebPushException, claims, now, api):
                 new.sort(key=lambda h: -h[4])
                 lines = [f'{n}: {eur(v)} · {why}' for _, n, v, why, _ in new[:4]] + ([f'y {len(new) - 4} más'] if len(new) > 4 else [])
                 t = '💰 Buen momento para vender algo tuyo' if len(new) == 1 else f'💰 {len(new)} cosas tuyas en buen momento para vender'
-                if P.send(uid, t, '\n'.join(lines), site + '/#/', '9b-vender'):
+                if P.send(uid, t, '\n'.join(lines), site + '/#/vender', '9b-vender'):
                     P.log(uid, [(k, v) for k, _, v, _, _ in new], now)
 
         # 7) metas: el día 1 de cada mes
