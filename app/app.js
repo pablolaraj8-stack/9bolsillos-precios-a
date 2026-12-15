@@ -1696,6 +1696,106 @@ const csvCell = v => { v = v == null ? '' : String(v); return /[;"\n]/.test(v) ?
 
 /* ---------- gastos ---------- */
 let linkPick = null;
+/* ---------- importar compras de Cardmarket (CSV de cada envío) ---------- */
+const CMI_LANG = { 1: 'EN', 2: 'FR', 3: 'DE', 4: 'ES', 5: 'IT', 6: 'ZH', 7: 'JP', 8: 'PT', 10: 'KO', 11: 'ZH' };
+const CMI_COND = { 1: 'MT', 2: 'NM', 3: 'EX', 4: 'GD', 5: 'LP', 6: 'PL', 7: 'PO' };
+let CMIMP = null;   // filas leídas, pendientes de confirmar
+function parseCmCsv(text) {
+  text = text.replace(/^﻿/, '');
+  const lines = text.split(/\r?\n/).filter(l => l.trim()); if (lines.length < 2) return [];
+  const sep = (lines[0].match(/;/g) || []).length >= (lines[0].match(/,/g) || []).length ? ';' : ',';
+  const split = l => { const out = []; let cur = '', qt = false; for (const ch of l) { if (ch === '"') qt = !qt; else if (ch === sep && !qt) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(x => x.trim()); };
+  const H = split(lines[0]).map(h => h.toLowerCase().replace(/[^a-z]/g, ''));
+  const col = (...names) => H.findIndex(h => names.includes(h));
+  const ci = { id: col('idproduct', 'productid', 'idproducto'), qty: col('groupcount', 'amount', 'quantity', 'count', 'cantidad'), price: col('price', 'priceeur', 'articlevalue', 'precio'),
+    lang: col('idlanguage', 'language', 'idioma'), cond: col('condition', 'estado'), rev: col('isreverseholo', 'reverseholo'), name: col('name', 'productname', 'nombre') };
+  if (ci.id < 0 || ci.price < 0) return null;
+  return lines.slice(1).map(split).map(r => {
+    const lg = ci.lang >= 0 ? r[ci.lang] : '', cd = ci.cond >= 0 ? r[ci.cond] : '';
+    return { cm: parseInt(r[ci.id], 10), qty: Math.max(1, parseInt(ci.qty >= 0 ? r[ci.qty] : '1', 10) || 1), price: parseNum(r[ci.price]),
+      lang: CMI_LANG[+lg] || (COPY_LANGS.includes(lg.toUpperCase()) ? lg.toUpperCase() : null), cond: CMI_COND[+cd] || (CONDS.includes(cd.toUpperCase()) ? cd.toUpperCase() : null),
+      rev: ci.rev >= 0 && /^(1|x|true|y)$/i.test(r[ci.rev] || ''), csvName: ci.name >= 0 ? r[ci.name] : '' };
+  }).filter(r => r.cm);
+}
+function matchCmRow(r) {
+  const vs = q(`SELECT v.card_id, v.cm_product_id, v.variant, v.subtype, v.foil, ${NAME} name, c.local_id, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
+    FROM card_variants v JOIN cards c USING(card_id) JOIN sets s USING(set_id) WHERE v.cm_product_id=?`, [r.cm]);
+  if (vs.length) {
+    const v = vs.find(x => isRevHolo(x) === r.rev) || vs[0], cur = COL.cards[v.card_id];
+    const free = cur ? copiesOf(v.card_id).filter(c => c.buy == null).length : 0;
+    return { ...r, kind: 'card', card: v.card_id, variant: v.variant, desc: `${v.name} · ${v.set_name} ${v.local_id}`, status: !cur ? 'Nueva en tu colección' : free >= r.qty ? 'Ya la tienes: se le pone el precio' : free ? `Se pone el precio a ${free} y se ${r.qty - free === 1 ? 'añade 1 copia' : `añaden ${r.qty - free} copias`}` : `Ya la tienes con precio: +${r.qty} copia${r.qty > 1 ? 's' : ''}` };
+  }
+  const sp = q('SELECT name FROM cm_products WHERE cm_product_id=? AND kind=?', [r.cm, 'sealed'])[0];
+  if (sp) return { ...r, kind: 'sealed', desc: sp.name, status: COL.sealed[r.cm] ? (COL.sealed[r.cm].buy == null ? 'Ya lo tienes: se le pone el precio' : `+${r.qty} ud.`) : 'Sellado nuevo en tu colección' };
+  const ex = q('SELECT name FROM cm_extra WHERE cm_product_id=?', [r.cm])[0];
+  if (ex) return { ...r, kind: 'extra', desc: ex.name, status: COL.extra && COL.extra[r.cm] ? `+${r.qty} ud.` : 'Nueva en tu colección' };
+  return { ...r, kind: null, desc: r.csvName || `Producto ${r.cm} de Cardmarket`, status: 'No está en 9B: solo se apunta el gasto' };
+}
+function sealedType(name) { const n = (name || '').toLowerCase(); return /elite trainer|etb/.test(n) ? 'etb' : /display|booster box|caja/.test(n) ? 'caja' : /tin|lata|collection|colecci/.test(n) ? 'lata' : /booster|sobre/.test(n) ? 'sobres' : 'otro'; }
+function importCmRow(r, date) {
+  const tot = r.price != null ? Math.round(r.price * r.qty * 100) / 100 : null;
+  if (r.kind === 'card') {
+    let cur = COL.cards[r.card];
+    if (!cur) cur = COL.cards[r.card] = { set: r.card.slice(0, r.card.lastIndexOf('-')), cm: r.cm, variant: r.variant, qty: 0, copies: [] };
+    else if (!cur.copies || !cur.copies.length) cur.copies = copiesOf(r.card).map(c => ({ ...c }));
+    let left = r.qty;
+    for (const c of cur.copies) { if (!left) break; if (c.buy == null) { c.buy = r.price; c.lang ||= r.lang; c.cond ||= r.cond; left--; } }
+    for (; left > 0; left--) cur.copies.push({ lang: r.lang, cond: r.cond || 'NM', buy: r.price });
+    cur.qty = cur.copies.length; delete cur.buy;
+  } else if (r.kind === 'sealed' || r.kind === 'extra') {
+    const box = r.kind === 'sealed' ? COL.sealed : (COL.extra ||= {}), cur = box[r.cm];
+    if (!cur) box[r.cm] = { qty: r.qty, buy: r.price, ...(r.kind === 'extra' ? { added: PRICE_DATE } : {}) };
+    else if (cur.buy == null) cur.buy = r.price;
+    else { cur.buy = r.price != null ? Math.round((cur.buy * (cur.qty || 1) + r.price * r.qty) / ((cur.qty || 1) + r.qty) * 100) / 100 : cur.buy; cur.qty = (cur.qty || 1) + r.qty; }
+  }
+  COL.purchases.push({ id: Date.now() + Math.random(), date, type: r.kind === 'sealed' ? sealedType(r.desc) : 'single', desc: r.desc, qty: r.qty, price: tot, shop: 'Cardmarket',
+    ...(r.card ? { card: r.card, variant: r.variant } : {}), ...(r.kind ? { cm: r.cm } : {}) });
+}
+function viewImportCm() {
+  const back = `<div class="row"><a href="#/expenses" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1 style="flex:1">Importar de Cardmarket</h1></div>`;
+  if (!CMIMP) {
+    $view.innerHTML = `<div class="stack">${back}
+      <div class="card col" style="gap:8px"><b>Cómo sacar el archivo</b>
+        <span class="muted">En Cardmarket, entra en Mis compras, abre un pedido recibido y descarga la lista de artículos en CSV (se llama ArticlesFromShipment…csv). Puedes subir varios a la vez.</span>
+        <span class="muted">Las cartas que ya tienes sin precio de compra reciben el precio del pedido; las que no tienes se añaden a tu colección. Todo se apunta también en Gastos.</span></div>
+      <label class="btn" style="text-align:center;cursor:pointer">Elegir archivos CSV<input type="file" id="cmf" accept=".csv,text/csv" multiple hidden></label></div>`;
+    document.getElementById('cmf').onchange = async ev => {
+      const rows = [], bad = [], dup = []; COL.cmImports ||= {};
+      for (const f of ev.target.files) {
+        const txt = await f.text(), key = (f.name.match(/\d{5,}/) || [])[0] || ('h' + [...txt].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
+        const R = parseCmCsv(txt); if (!R || !R.length) { bad.push(f.name); continue; }
+        if (COL.cmImports[key]) dup.push(f.name);
+        R.forEach(r => rows.push({ ...matchCmRow(r), file: f.name, key, on: !COL.cmImports[key] }));
+      }
+      if (bad.length && !rows.length) { alert(`No he entendido ${bad.length === 1 ? 'este archivo' : 'estos archivos'}: ${bad.join(', ')}.\nSi me lo pasas, adapto el importador a su formato.`); return; }
+      CMIMP = { rows, bad, dup, date: todayISO(), ship: null }; viewImportCm();
+    };
+    return;
+  }
+  const R = CMIMP.rows, sel = R.filter(r => r.on), tot = sel.reduce((t, r) => t + (r.price || 0) * r.qty, 0);
+  $view.innerHTML = `<div class="stack">${back}
+    ${CMIMP.dup.length ? `<div class="card" style="border-color:#E3B341"><b>Ojo:</b> ya importaste ${esc(CMIMP.dup.join(', '))}. Esas filas van desmarcadas para no apuntarlas dos veces.</div>` : ''}
+    ${CMIMP.bad.length ? `<div class="card muted">No he podido leer: ${esc(CMIMP.bad.join(', '))}</div>` : ''}
+    <div class="card col" style="gap:8px"><span class="muted">${sel.length} de ${R.length} artículos marcados</span><div class="big">${eur(tot)}</div>
+      <div class="row" style="flex-wrap:wrap"><label class="f">Fecha de la compra<input type="date" id="cmd" value="${CMIMP.date}"></label>
+        <label class="f">Envío del pedido (€, opcional)<input type="number" step="0.01" min="0" id="cms" value="${CMIMP.ship ?? ''}" style="width:120px"></label></div></div>
+    <div class="list">${R.map((r, i) => `<label class="item" style="cursor:pointer"><input type="checkbox" data-ci="${i}" ${r.on ? 'checked' : ''}>
+      <div class="col" style="flex:1;min-width:0;gap:2px"><b class="ell">${esc(r.desc)}${r.qty > 1 ? ` ×${r.qty}` : ''}</b><span class="muted ell">${esc(r.status)}${r.lang ? ' · ' + r.lang : ''}${r.cond ? ' · ' + r.cond : ''}</span></div>
+      <b>${r.price != null ? eur(r.price) : '—'}</b></label>`).join('')}</div>
+    <div class="row"><button class="btn sec" id="cmx" style="flex:1">Cancelar</button><button class="btn" id="cmok" style="flex:2" ${sel.length ? '' : 'disabled'}>Importar ${sel.length}</button></div></div>`;
+  $view.querySelectorAll('[data-ci]').forEach(c => c.onchange = () => { R[+c.dataset.ci].on = c.checked; viewImportCm(); });
+  document.getElementById('cmd').onchange = ev => CMIMP.date = ev.target.value;
+  document.getElementById('cms').onchange = ev => CMIMP.ship = parseNum(ev.target.value);
+  document.getElementById('cmx').onclick = () => { CMIMP = null; location.hash = '#/expenses'; };
+  document.getElementById('cmok').onclick = () => {
+    const d = CMIMP.date || todayISO();
+    sel.forEach(r => importCmRow(matchCmRow(r), d));   // se recalcula por si dos filas son la misma carta
+    if (CMIMP.ship) COL.purchases.push({ id: Date.now() + Math.random(), date: d, type: 'otro', desc: 'Envío de pedido de Cardmarket', qty: 1, price: CMIMP.ship, shop: 'Cardmarket' });
+    [...new Set(sel.map(r => r.key))].forEach(k => COL.cmImports[k] = d);
+    const n = sel.length; CMIMP = null; saveCol(); toast(`${n} artículo${n === 1 ? '' : 's'} importado${n === 1 ? '' : 's'}`); location.hash = '#/expenses';
+  };
+}
+
 function viewExpenses() {
   const P = COL.purchases.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
   const cardIds = [...new Set(P.filter(p => p.card).map(p => p.card))], vm = variantsOf(cardIds), cardPrice = {};
@@ -1717,6 +1817,7 @@ function viewExpenses() {
       <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:120px">${months.map(([k, v]) => `<div title="${k}: ${eur(v)}" style="height:${Math.max(2, v / mx * 100)}%;background:${k === month ? 'var(--up)' : '#2D5A45'};border-radius:3px"></div>`).join('')}</div>
       <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:4px" class="muted">${months.map(([k]) => `<span style="font-size:10px;text-align:center">${'EFMAMJJASOND'[+k.slice(5) - 1]}</span>`).join('')}</div>
       ${Object.keys(byType).length ? `<div class="row muted" style="flex-wrap:wrap;gap:14px">${Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([t, v]) => `<span>${esc(TYPES[t] || t)} <b style="color:var(--tx)">${eur(v)}</b></span>`).join('')}</div>` : ''}</div>
+    <a class="btn sec" href="#/importarcm" style="text-align:center">Importar compras de Cardmarket (CSV)</a>
     <div class="card col" style="gap:10px" id="newp"><b>Nueva compra</b>
       <div class="row" style="flex-wrap:wrap">
         <label class="f">Fecha<input type="date" id="pd" value="${new Date().toISOString().slice(0, 10)}"></label>
@@ -3619,7 +3720,7 @@ function route() {
   ordenAuto();
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   const [, a, b] = h.split('/');
-  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', ventas: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', sinimagen: 'more', etiquetas: 'more' }[a || ''] || 'home';
+  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', ventas: 'more', importarcm: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', sinimagen: 'more', etiquetas: 'more' }[a || ''] || 'home';
   $tabs.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.t === tab));
   window.scrollTo(0, 0);
   $view.classList.remove('vin'); void $view.offsetWidth; $view.classList.add('vin');   // entrada suave de cada pantalla
@@ -3653,6 +3754,7 @@ function route() {
     else if (a === 'papelera') viewTrash();
     else if (a === 'vender') viewSellNow();
     else if (a === 'ventas') viewSales(b);
+    else if (a === 'importarcm') viewImportCm();
     else if (a === 'centrado') viewCentering(b);
     else if (a === 'widget') viewWidget();
     else if (a === 'faltas') viewMissing(b);
