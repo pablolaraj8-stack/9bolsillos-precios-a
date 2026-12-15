@@ -307,7 +307,7 @@ def vender(db, d):
         v = s[-1]
         net = v * (1 - CM_FEE)
         if buy and v >= 2 * buy and net - buy >= VD_MIN_GAIN:
-            return (key, name, v, f'pagaste {eur(buy)} (×{v / buy:.1f})'.replace('.', ','), (net - buy) * qty)
+            return (key, name, v, f'pagaste {eur(buy)} (×' + f'{v / buy:.1f}'.replace('.', ',') + ')', (net - buy) * qty)
         avg = sum(s) / len(s)
         if len(s) >= 30 and v >= VD_PEAK_MIN and v >= max(s) and v >= avg * (1 + VD_PEAK_UP) and (not buy or net > buy):
             return (key, name, v, f'máximo de 90 días (+{round((v / avg - 1) * 100)} % sobre su media)', (net - (buy or avg)) * qty)
