@@ -5,6 +5,7 @@
 - Resumen de la semana (domingos): cuánto ha cambiado tu colección y qué se ha movido más.
 - Cartas nuevas de Tomokazu Komiya en sets japoneses.
 - Reventa: sellado en tiendas españolas que deja beneficio vendiéndolo en Cardmarket (tras la comisión).
+- Qué vender: cartas y sellado de tu colección que ya valen el doble de lo que pagaste o están en máximos de 90 días.
 
 Cada usuario puede apagarlos en Ajustes (chollos, weeklyOff, komiyaOff en su colección).
 """
@@ -225,6 +226,20 @@ def run(a, db, subs, users, webpush, WebPushException, claims, now, api):
                 if P.send(uid, t, '\n'.join(lines), site + '/#/ofertas', '9b-reventa'):
                     P.log(uid, [(k, o['tot']) for k, o, _, _ in new], now)
 
+        # 9) qué vender: lo tuyo que ha subido mucho
+        if not d.get('venderOff'):
+            hits = vender(db, d)
+            keys = {h[0] for h in hits}
+            P.unlog(uid, [k for (u, k) in logs if u == uid and k.startswith('vd:') and k not in keys])
+            # se vuelve a avisar solo si sigue subiendo (un 10 % más que la última vez)
+            new = [h for h in hits if logs.get((uid, h[0])) is None or h[2] >= logs[(uid, h[0])] * 1.10]
+            if new:
+                new.sort(key=lambda h: -h[4])
+                lines = [f'{n}: {eur(v)} · {why}' for _, n, v, why, _ in new[:4]] + ([f'y {len(new) - 4} más'] if len(new) > 4 else [])
+                t = '💰 Buen momento para vender algo tuyo' if len(new) == 1 else f'💰 {len(new)} cosas tuyas en buen momento para vender'
+                if P.send(uid, t, '\n'.join(lines), site + '/#/', '9b-vender'):
+                    P.log(uid, [(k, v) for k, _, v, _, _ in new], now)
+
         # 7) metas: el día 1 de cada mes
         if madrid.day == 1 and d.get('goals') and not d.get('goalsOff'):
             key = 'goal:' + madrid.strftime('%Y-%m')
@@ -258,6 +273,62 @@ def reventa(shops, sell_ref, envio, min_eur=REV_MIN_EUR):
         gain = round(net - o['tot'], 2)
         if gain >= min_eur and gain >= o['tot'] * REV_MIN_PCT:
             out.append(('rv:' + cm, o, net, gain))
+    return out
+
+
+VD_MIN_GAIN = 5.0    # beneficio mínimo por unidad (ya sin comisión) para avisar de que vendas
+VD_PEAK_MIN = 10.0   # para el aviso de máximos, solo cosas que valgan al menos esto
+VD_PEAK_UP = 0.25    # y un 25 % por encima de su media de 90 días
+
+
+def vender(db, d):
+    """Cosas de tu colección en buen momento para vender:
+    - valen el doble (o más) de lo que pagaste y, tras la comisión, ganas al menos 5 € por unidad; o
+    - hoy están en su máximo de los últimos 90 días, un 25 % por encima de su media (desde 10 €, con 30 días de historial).
+    Devuelve (clave, nombre, valor por unidad, motivo, beneficio total estimado)."""
+    days = [r[0] for r in db.execute('SELECT DISTINCT day FROM history ORDER BY day')]
+    if not days:
+        return []
+    today = days[-1]
+    since = int((datetime.strptime(str(today), '%Y%m%d') - timedelta(days=90)).strftime('%Y%m%d'))
+
+    def series(cm, rev):
+        out = []
+        for _, tc, th in db.execute('SELECT day, trend_c, trend_holo_c FROM history WHERE cm_product_id=? AND day>=? ORDER BY day', (cm, since)):
+            v = th if rev and th is not None else tc
+            if v is not None:
+                out.append(v / 100)
+        return out
+
+    def check(key, name, cm, rev, buy, qty):
+        s = series(cm, rev)
+        if not s:
+            return None
+        v = s[-1]
+        net = v * (1 - CM_FEE)
+        if buy and v >= 2 * buy and net - buy >= VD_MIN_GAIN:
+            return (key, name, v, f'pagaste {eur(buy)} (×{v / buy:.1f})'.replace('.', ','), (net - buy) * qty)
+        avg = sum(s) / len(s)
+        if len(s) >= 30 and v >= VD_PEAK_MIN and v >= max(s) and v >= avg * (1 + VD_PEAK_UP) and (not buy or net > buy):
+            return (key, name, v, f'máximo de 90 días (+{round((v / avg - 1) * 100)} % sobre su media)', (net - (buy or avg)) * qty)
+        return None
+
+    out = []
+    for cid, e in (d.get('cards') or {}).items():
+        cm = e.get('cm')
+        if not cm:
+            continue
+        buys = [c.get('buy') for c in e.get('copies') or [] if c.get('buy') is not None]
+        buy = sum(buys) / len(buys) if buys else e.get('buy')
+        r = db.execute('SELECT COALESCE(name_es, name_en, name_ja, name_local) FROM cards WHERE card_id=?', (cid,)).fetchone()
+        h = check('vd:' + cid, r[0] if r else cid, cm, 'rev' in (e.get('variant') or '').lower(), buy, e.get('qty') or 1)
+        if h:
+            out.append(h)
+    for cm, e in (d.get('sealed') or {}).items():
+        r = db.execute('SELECT name FROM cm_products WHERE cm_product_id=?', (int(cm),)).fetchone()
+        h = check('vd:s' + str(cm), (r[0] if r else 'Sellado')[:60], int(cm), False, e.get('buy'), e.get('qty') or 1)
+        if h:
+            out.append(h)
     return out
 
 

@@ -3492,6 +3492,7 @@ async function pushCard() {
         <label class="tg"><span class="col"><b>Cartas nuevas de Komiya</b><span class="muted">Cuando sale una carta suya nueva en un set japonés</span></span><input type="checkbox" class="sw" id="pskom" ${COL.komiyaOff ? '' : 'checked'}></label>
         <label class="tg"><span class="col"><b>Cartas que te faltan, rebajadas</b><span class="muted">Cartas que te faltan, un 15 % por debajo de su media</span></span><input type="checkbox" class="sw" id="psrad" ${COL.radarOff ? '' : 'checked'}></label>
         <label class="tg"><span class="col"><b>Sellado para revender</b><span class="muted">Sellado en una tienda española que, vendido en Cardmarket, te deja al menos 10 € y un 15 % después de la comisión</span></span><input type="checkbox" class="sw" id="psrev" ${COL.reventaOff ? '' : 'checked'}></label>
+        <label class="tg"><span class="col"><b>Qué vender</b><span class="muted">Algo tuyo que ya vale el doble de lo que pagaste o está en su máximo de 90 días</span></span><input type="checkbox" class="sw" id="psvd" ${COL.venderOff ? '' : 'checked'}></label>
         <label class="tg"><span class="col"><b>Preventas de sets nuevos en español</b><span class="muted">Cuando las tiendas abren reservas de un set nuevo</span></span><input type="checkbox" class="sw" id="psprev" ${COL.preventaOff ? '' : 'checked'}></label>
         <label class="tg"><span class="col"><b>Cómo van tus metas (día 1 de cada mes)</b><span class="muted">El día 1 de cada mes</span></span><input type="checkbox" class="sw" id="psgoal" ${COL.goalsOff ? '' : 'checked'}></label></div>
         <div class="row" style="flex-wrap:wrap"><button class="btn sec" id="pstest">Probar</button><button class="btn warn" id="psoff">Desactivar aquí</button></div>`
@@ -3502,7 +3503,7 @@ async function pushCard() {
   const pc = document.getElementById('pschol'); if (pc) pc.onchange = () => { if (pc.value === 'all') delete COL.chollos; else COL.chollos = pc.value; saveCol(); toast('Guardado'); };
   const pw = document.getElementById('psweek'); if (pw) pw.onchange = () => { if (pw.checked) delete COL.weeklyOff; else COL.weeklyOff = true; saveCol(); };
   const pk = document.getElementById('pskom'); if (pk) pk.onchange = () => { if (pk.checked) delete COL.komiyaOff; else COL.komiyaOff = true; saveCol(); };
-  [['psrad', 'radarOff'], ['psrev', 'reventaOff'], ['psprev', 'preventaOff'], ['psgoal', 'goalsOff']].forEach(([id, k]) => { const el = document.getElementById(id); if (el) el.onchange = () => { if (el.checked) delete COL[k]; else COL[k] = true; saveCol(); }; });
+  [['psrad', 'radarOff'], ['psrev', 'reventaOff'], ['psvd', 'venderOff'], ['psprev', 'preventaOff'], ['psgoal', 'goalsOff']].forEach(([id, k]) => { const el = document.getElementById(id); if (el) el.onchange = () => { if (el.checked) delete COL[k]; else COL[k] = true; saveCol(); }; });
   if (on) on.onclick = async () => {
     try {
       if (await Notification.requestPermission() !== 'granted') { toast('Sin permiso para notificaciones'); return pushCard(); }
