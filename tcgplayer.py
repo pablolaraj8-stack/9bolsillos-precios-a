@@ -53,22 +53,34 @@ def cents(v):
 
 
 def fetch_all():
+    """Set por set (las páginas grandes de la API dan errores 500). Si un set falla, se salta y sigue;
+    solo se da por mala la descarga si falta más de un 10 % de las cartas."""
     key = os.environ.get("POKEMONTCG_API_KEY", "").strip()
     headers = {"X-Api-Key": key} if key else {}
-    pause = 0.3 if key else 2.5
-    cards, page, total = [], 1, None
-    while True:
-        url = f"{API}?page={page}&pageSize={PAGE}&orderBy=id&select=id,name,number,rarity,set,tcgplayer"
-        d = json.loads(get(url, headers))
-        total = d.get("totalCount", total)
-        cards += d.get("data", [])
-        print(f"  página {page}: {len(cards)}/{total}", flush=True)
-        if not d.get("data") or len(cards) >= (total or 0):
-            break
-        page += 1
+    pause = 0.3 if key else 1.5
+    sets = json.loads(get("https://api.pokemontcg.io/v2/sets?pageSize=250&select=id,total,printedTotal", headers))["data"]
+    expected = sum(x.get("total") or 0 for x in sets)
+    cards, failed = [], []
+    for i, st in enumerate(sets, 1):
+        page = 1
+        try:
+            while True:
+                url = f"{API}?q=set.id:{st['id']}&page={page}&pageSize={PAGE}&select=id,name,number,rarity,set,tcgplayer"
+                d = json.loads(get(url, headers, tries=4))
+                cards += d.get("data", [])
+                if page * PAGE >= d.get("totalCount", 0):
+                    break
+                page += 1
+                time.sleep(pause)
+        except Exception as e:
+            failed.append(st["id"])
+            print(f"  set {st['id']} saltado ({e})", flush=True)
+        if i % 20 == 0:
+            print(f"  {i}/{len(sets)} sets, {len(cards)} cartas", flush=True)
         time.sleep(pause)
-    if not total or len(cards) < 0.95 * total:
-        raise RuntimeError(f"descarga incompleta ({len(cards)} de {total})")
+    print(f"  total: {len(cards)} cartas de {expected} esperadas; sets saltados: {', '.join(failed) or 'ninguno'}")
+    if not cards or len(cards) < 0.9 * expected:
+        raise RuntimeError(f"descarga incompleta ({len(cards)} de {expected})")
     return cards
 
 
