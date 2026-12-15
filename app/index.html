@@ -368,6 +368,40 @@ html[data-theme=light] .oq{color:#fff}
 .cwrap canvas{width:100%;height:auto;border-radius:12px;touch-action:none;display:block}
 ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;line-height:1.4}
 .mtab .box{display:inline-block;width:16px;height:16px;border:1.5px solid var(--tx3);border-radius:4px;vertical-align:middle}.mtab tr.done td{text-decoration:line-through;opacity:.45}.mtab tr.done .box{background:var(--acc);border-color:var(--acc)}
+
+/* gráfico: entrada dibujando la línea, punto final que late y punto que sigue al dedo */
+.chartwrap .cline{stroke-dasharray:1;stroke-dashoffset:0;animation:cdraw .9s cubic-bezier(.3,.7,.2,1)}
+.chartwrap .carea{animation:cfade .9s ease-out}
+@keyframes cdraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes cfade{from{opacity:0}to{opacity:1}}
+.chartwrap .cend{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--cc);box-shadow:0 0 0 0 var(--cc);animation:cpulse 2.2s ease-out .9s infinite;pointer-events:none}
+@keyframes cpulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--cc) 60%,transparent)}100%{box-shadow:0 0 0 12px transparent}}
+.chartwrap .cdot{position:absolute;left:-6px;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:var(--cc);border:2.5px solid var(--bg);box-shadow:0 0 10px var(--cc)}
+.chartwrap .cursor:not([hidden])~.cend{opacity:0}
+/* brillo holo de la carta: se mueve con el dedo o al inclinar el móvil */
+.holo{position:relative;display:inline-block;line-height:0;border-radius:14px;transform:perspective(900px) rotateX(var(--rx,0)) rotateY(var(--ry,0));transition:transform .18s ease-out;will-change:transform;touch-action:pan-y}
+.holo>.hero{display:block}
+.holo i{position:absolute;inset:0;border-radius:14px;pointer-events:none;transition:opacity .25s}
+.holo .hshine{mix-blend-mode:color-dodge;opacity:calc(var(--o,.4) * .5);background:repeating-linear-gradient(115deg,#ff3c9f 0%,#ffd23c 6%,#3cffb4 12%,#3cc8ff 18%,#b43cff 24%,#ff3c9f 30%);background-size:400% 400%;background-position:var(--mx,50%) var(--my,50%);filter:saturate(1.2) brightness(.75)}
+.holo.rev .hshine{opacity:calc(var(--o,.4) * .3);background-size:250% 250%}
+.holo.ultra .hshine{opacity:calc(var(--o,.4) * .7);background-image:repeating-linear-gradient(115deg,#ff3c9f 0%,#ffd23c 5%,#3cffb4 10%,#3cc8ff 15%,#b43cff 20%,#ff3c9f 25%),radial-gradient(circle at 30% 30%,#fff3 0 1px,transparent 2px);background-size:400% 400%,9px 9px}
+.holo .hglare{mix-blend-mode:overlay;opacity:var(--o,.4);background:radial-gradient(circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.75),rgba(255,255,255,.1) 35%,transparent 60%)}
+/* carta conseguida: se colorea con un destello */
+.tile.gotfx .img img{animation:gotcol .7s ease-out}
+.tile.gotfx .img::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.75) 50%,transparent 65%);background-size:250% 100%;animation:gotshine .8s ease-out .15s both}
+.tile.gotfx .own{animation:gotpop .45s cubic-bezier(.3,1.6,.5,1)}
+@keyframes gotcol{from{filter:grayscale(1);opacity:.35;transform:scale(.96)}60%{transform:scale(1.03)}to{filter:none;opacity:1;transform:none}}
+@keyframes gotshine{from{background-position:150% 0}to{background-position:-50% 0}}
+@keyframes gotpop{from{transform:scale(.5)}to{transform:none}}
+/* set completo */
+.donebadge{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800;color:#14110a;background:linear-gradient(90deg,#E3B341,#FFE08A,#E3B341);vertical-align:2px}
+#sethead.done .bar div,.bar.gold div{background:linear-gradient(90deg,#E3B341,#FFE08A,#E3B341,#FFE08A)!important;background-size:300% 100%!important;animation:goldflow 3s linear infinite}
+@keyframes goldflow{from{background-position:0 0}to{background-position:-150% 0}}
+.confetti{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:50}
+/* imágenes: siluetas con brillo hasta que cargan y aparición suave */
+.tile .img:has(img:not(.ld)){animation:shim 1.3s ease-in-out infinite}
+.tile .img img:not(.ld),img.thumb:not(.ld){opacity:0}
+.tile .img img,img.thumb{transition:opacity .3s ease}
+@media (prefers-reduced-motion:reduce){.chartwrap .cline,.chartwrap .carea,.chartwrap .cend,.tile.gotfx *,.tile.gotfx .img::after,#sethead.done .bar div,.bar.gold div{animation:none!important}.tile .img img,img.thumb{transition:none}}
 </style>
 </head>
 <body>

@@ -473,32 +473,92 @@ function historyFor(ids) {
 let CHART_PTS = [];
 // Las demás gráficas (ficha de carta, sellado…) se activan solas al aparecer
 let TIDY_Q = 0;
-new MutationObserver(() => { document.querySelectorAll('#view .chartwrap:not([data-w])').forEach(w => wireChart(w)); if (!TIDY_Q) TIDY_Q = requestAnimationFrame(() => { TIDY_Q = 0; tidyView($view); }); }).observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
+new MutationObserver(() => { document.querySelectorAll('#view .chartwrap:not([data-w])').forEach(w => wireChart(w)); document.querySelectorAll('#view img[data-holo]:not(.hfx)').forEach(holoFx); if (!TIDY_Q) TIDY_Q = requestAnimationFrame(() => { TIDY_Q = 0; tidyView($view); }); }).observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
 // Tocar o arrastrar sobre la gráfica enseña el valor de ese día
 function wireChart(root, onPoint) {
   const wrap = root && (root.classList && root.classList.contains('chartwrap') ? root : root.querySelector('.chartwrap')); if (!wrap || wrap.dataset.w) return; wrap.dataset.w = 1;
   const cur = wrap.querySelector('.cursor'), lab = cur.querySelector('span'), pts = JSON.parse(wrap.dataset.pts || '[]'); if (pts.length < 2) return;
   const show = ev => { const r = wrap.getBoundingClientRect(), x = Math.max(0, Math.min(r.width, (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left));
     const i = Math.round(x / r.width * (pts.length - 1)), p = pts[i]; cur.hidden = false; cur.style.left = (i / (pts.length - 1) * 100) + '%';
+    const dot = cur.querySelector('.cdot'), ys = JSON.parse(wrap.dataset.ys || '[]'); if (dot && ys[i] != null) dot.style.top = ys[i] + 'px';
+    if (navigator.vibrate && wrap._i !== undefined && wrap._i !== i && ev.pointerType === 'touch') navigator.vibrate(2); wrap._i = i;
     lab.textContent = dayToStr(p[0]) + (onPoint ? '' : ' · ' + eur(p[1])); if (onPoint) onPoint(p, pts[0]); };
   const hide = () => { cur.hidden = true; if (onPoint) onPoint(null); };
   wrap.addEventListener('pointerdown', show); wrap.addEventListener('pointermove', ev => { if (ev.buttons || ev.pointerType !== 'mouse' || !cur.hidden) show(ev); });
   wrap.addEventListener('pointerleave', hide); wrap.addEventListener('pointerup', () => setTimeout(hide, 1200)); wrap.addEventListener('touchmove', show, { passive: true });
+}
+/* ---------- detalles visuales: brillo holo, carta conseguida, set completo ---------- */
+const REDUCED = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+const NOHOLO = ['common', 'uncommon', 'común', 'poco común', 'none', ''];
+function holoKind(c, v) {
+  if (v && isRevHolo(v)) return 'rev';
+  const r = (c.rarity || '').toLowerCase();
+  if (!NOHOLO.includes(r)) return /illustration|ilustraci|hyper|híper|secret|secreta|special|especial|ultra|gold|dorada|shiny|variocolor/.test(r) ? 'ultra' : 'rare';
+  return v && /holo/i.test(v.variant || '') ? 'rare' : '';
+}
+let ORI_ON = false, ORI_EL = null;
+function holoFx(im) {
+  const kind = im.dataset.holo; im.classList.add('hfx'); if (!kind || REDUCED) return;
+  const w = document.createElement('span'); w.className = 'holo ' + kind; im.replaceWith(w); w.appendChild(im);
+  w.insertAdjacentHTML('beforeend', '<i class="hshine"></i><i class="hglare"></i>');
+  const set = (x, y, o = 1) => { x = Math.max(0, Math.min(1, x)); y = Math.max(0, Math.min(1, y));
+    w.style.cssText = `--mx:${(x * 100).toFixed(1)}%;--my:${(y * 100).toFixed(1)}%;--rx:${((y - .5) * -12).toFixed(2)}deg;--ry:${((x - .5) * 16).toFixed(2)}deg;--o:${o}`; };
+  const rest = () => set(.5, .5, .4);
+  w.addEventListener('pointermove', ev => { const r = w.getBoundingClientRect(); set((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height); });
+  w.addEventListener('pointerleave', rest); w.addEventListener('pointercancel', rest);
+  ORI_EL = { w, set };
+  const start = () => { if (ORI_ON) return; ORI_ON = true;
+    addEventListener('deviceorientation', ev => { const t = ORI_EL; if (!t || !t.w.isConnected || ev.gamma == null || t.w.matches(':hover')) return; t.set(.5 + ev.gamma / 40, .5 + (ev.beta - 40) / 40, .9); }); };
+  if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') w.addEventListener('click', () => DeviceOrientationEvent.requestPermission().then(r => { if (r === 'granted') start(); }).catch(() => {}), { once: true });
+  else if (window.DeviceOrientationEvent) start();
+  rest();
+}
+const PCT_SEEN = {};
+function celebrate(color) {
+  toast('🎉 ¡Set completo!'); try { navigator.vibrate && navigator.vibrate([30, 40, 60]); } catch (e) {}
+  if (REDUCED) return;
+  const cv = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  cv.className = 'confetti'; cv.width = W * dpr; cv.height = H * dpr; document.body.appendChild(cv);
+  const x = cv.getContext('2d'); x.scale(dpr, dpr);
+  const cols = ['#3DDC97', '#E3B341', '#5B8DEF', '#F08A8A', '#FFE08A', '#B58CFF'].concat(color ? [color, color] : []);
+  const P = Array.from({ length: 150 }, (_, i) => ({ x: W / 2 + (Math.random() - .5) * 60, y: H * .32, vx: (Math.random() - .5) * 13, vy: -Math.random() * 13 - 4,
+    r: Math.random() * Math.PI, vr: (Math.random() - .5) * .35, w: 6 + Math.random() * 6, h: 4 + Math.random() * 4, c: cols[i % cols.length] }));
+  const t0 = performance.now();
+  const step = t => { const k = (t - t0) / 2600; x.clearRect(0, 0, W, H); x.globalAlpha = Math.max(0, 1 - Math.max(0, k - .7) / .3);
+    for (const p of P) { p.vy += .32; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2))); x.restore(); }
+    if (k < 1) requestAnimationFrame(step); else cv.remove(); };
+  requestAnimationFrame(step);
+}
+// Las imágenes aparecen suavemente cuando terminan de cargar (o si fallan, para no dejar huecos invisibles)
+['load', 'error'].forEach(t => document.addEventListener(t, ev => { const el = ev.target; if (el && el.tagName === 'IMG') el.classList.add('ld'); }, true));
+let CHART_N = 0;
+// Curva suave que no se pasa de los puntos (monótona), para que el gráfico no invente picos
+function smoothPath(P) {
+  const n = P.length; if (n < 3) return P.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((P[i + 1][1] - P[i][1]) / (P[i + 1][0] - P[i][0]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) { if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; } const a = m[i] / d[i], b = m[i + 1] / d[i], t = a * a + b * b; if (t > 9) { const k = 3 / Math.sqrt(t); m[i] = k * a * d[i]; m[i + 1] = k * b * d[i]; } }
+  let out = `M${P[0][0].toFixed(1)} ${P[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) { const dx = (P[i + 1][0] - P[i][0]) / 3;
+    out += ` C${(P[i][0] + dx).toFixed(1)} ${(P[i][1] + m[i] * dx).toFixed(1)} ${(P[i + 1][0] - dx).toFixed(1)} ${(P[i + 1][1] - m[i + 1] * dx).toFixed(1)} ${P[i + 1][0].toFixed(1)} ${P[i + 1][1].toFixed(1)}`; }
+  return out;
 }
 function chartSvg(points, w = 700, h = 180) {
   if (points.length < 2) {
     return `<div class="card muted" style="height:${h}px;display:flex;align-items:center;justify-content:center;text-align:center">El gráfico se irá llenando con los precios de cada día.<br>Ahora hay ${points.length} día de historial.</div>`;
   }
   const ys = points.map(p => p[1]); const mn = Math.min(...ys), mx = Math.max(...ys);
-  const pad = 10, X = i => 4 + i / (points.length - 1) * (w - 8), Y = v => pad + (1 - (v - mn) / ((mx - mn) || 1)) * (h - pad * 2);
-  const line = points.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join(' ');
-  const up = ys[ys.length - 1] >= ys[0], col = up ? 'var(--up)' : 'var(--down)';
+  const pad = 14, X = i => 4 + i / (points.length - 1) * (w - 8), Y = v => pad + (1 - (v - mn) / ((mx - mn) || 1)) * (h - pad * 2);
+  const P = points.map((p, i) => [X(i), Y(p[1])]), line = smoothPath(P), last = P[P.length - 1];
+  const up = ys[ys.length - 1] >= ys[0], col = up ? 'var(--up)' : 'var(--down)', hex = up ? '#3DDC97' : '#F2A65A', id = 'cg' + (++CHART_N);
   CHART_PTS = points;
-  return `<div class="chartwrap" data-pts='${JSON.stringify(points.map(p => [p[0], Math.round(p[1] * 100) / 100]))}'><svg class="chart" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Evolución del valor">
-    <path d="${line} L${X(points.length - 1)} ${h} L${X(0)} ${h} Z" fill="url(#cg)"/>
-    <defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${up ? '#3DDC97' : '#F2A65A'}" stop-opacity=".28"/><stop offset="1" stop-color="${up ? '#3DDC97' : '#F2A65A'}" stop-opacity="0"/></linearGradient></defs>
-    <path d="${line}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><div class="cursor" hidden><span></span></div></div>
-    <div class="between muted"><span>${dayToStr(points[0][0])}</span><span>${dayToStr(points[points.length - 1][0])}</span></div>`;
+  return `<div class="chartwrap" style="--cc:${hex}" data-h="${h}" data-ys='${JSON.stringify(P.map(p => Math.round(p[1] * 10) / 10))}' data-pts='${JSON.stringify(points.map(p => [p[0], Math.round(p[1] * 100) / 100]))}'><svg class="chart" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" role="img" aria-label="Evolución del valor">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hex}" stop-opacity=".32"/><stop offset=".7" stop-color="${hex}" stop-opacity=".06"/><stop offset="1" stop-color="${hex}" stop-opacity="0"/></linearGradient></defs>
+    <path class="carea" d="${line} L${last[0].toFixed(1)} ${h} L${P[0][0].toFixed(1)} ${h} Z" fill="url(#${id})"/>
+    <path class="cline" d="${line}" pathLength="1" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
+    <i class="cend" style="left:${(last[0] / w * 100).toFixed(2)}%;top:${last[1].toFixed(1)}px"></i><div class="cursor" hidden><i class="cdot"></i><span></span></div></div>`;
 }
 
 /* ---------- vistas ---------- */
@@ -695,7 +755,7 @@ function viewSets() {
       const cntTxt = m ? (o ? `${o}/${tot}` : tot) : (g.bh || g.xg ? `${g.bh}/${r.nb}${g.xg ? ` · ★${g.xh}/${g.xg}` : ''}` : r.nb);
       const sc = setColCached(r.set_id);
       return `<a class="setrow ${m ? 'master' : ''}${sc ? ' setcol' : ''}" ${sc ? `style="--sc1:${sc[0].join(',')};--sc2:${sc[1].join(',')}"` : ''} href="#/set/${encodeURIComponent(r.set_id)}"><div class="logobox">${setLogo(r.ib, 'setlogo', r.name, r.set_id)}${m ? `<span class="crown">${ico('crown', 12)}</span>` : ''}</div><div class="col" style="flex:1;min-width:0;gap:3px"><div class="row" style="gap:6px;min-width:0"><b class="ell">${esc(r.name)}</b>${tag}${abbrTag(r.abbr)}</div><span class="muted ell">${esc(r.serie)} · ${r.release_date ? esc(r.release_date.slice(0, 4)) : ''}${setsFilter === 'otros' || setsFilter === 'mine' ? ' · ' + esc(LANGS[r.lang] || r.lang) : ''}</span>
-        <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o ? 'has' : ''}">${cntTxt}</span></div><span class="setmoney" data-sm="${esc(r.set_id)}">&nbsp;</span></div></a>`;
+        <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin ${tot && o >= tot ? 'gold' : ''}" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o ? 'has' : ''}">${tot && o >= tot ? '✓ ' : ''}${cntTxt}</span></div><span class="setmoney" data-sm="${esc(r.set_id)}">&nbsp;</span></div></a>`;
     }).join('') || '<p class="muted">No hay sets que coincidan.</p>';
     const myDraw = ++moneyDraw;
     setTimeout(() => { if (myDraw !== moneyDraw) return; const ids = list.map(r => r.set_id); let M; try { M = setMoney(ids); } catch (e) { return; }
@@ -845,7 +905,10 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
     E.forEach(e => { const p = priceOf(e) || 0; if (owns(e)) { have++; val += e.k ? p : cardValue(e.c.card_id, p); } else missCost += p; });
     const p = E.length ? have / E.length * 100 : 0;
     const xg = X.filter(e => inGoal(e.c, opts.count)), xh = xg.filter(owns).length;
-    headEl.innerHTML = `<div class="between"><b>${MASTER ? 'Máster set: ' : ''}Tienes ${have} de ${E.length}${MASTER ? ' versiones' : ''}</b><b class="up" style="font-size:22px">${Math.round(p)} %</b></div>
+    const done = E.length > 0 && have >= E.length, pk = key + (MASTER ? ':m' : '');
+    if (done && PCT_SEEN[pk] != null && PCT_SEEN[pk] < 100) setTimeout(() => { const st = headEl.closest('.stack'); celebrate(st && getComputedStyle(st).getPropertyValue('--sc1').trim() ? `rgb(${getComputedStyle(st).getPropertyValue('--sc1').trim()})` : null); }, 120);
+    PCT_SEEN[pk] = p; headEl.classList.toggle('done', done);
+    headEl.innerHTML = `<div class="between"><b>${MASTER ? 'Máster set: ' : ''}Tienes ${have} de ${E.length}${MASTER ? ' versiones' : ''}${done ? ' <span class="donebadge">✓ Completo</span>' : ''}</b><b class="up" style="font-size:22px">${Math.round(p)} %</b></div>
       ${goal ? `<span class="muted" style="font-size:13px">Base ${have - xh}/${E.length - xg.length} (numeración ${opts.count}, sin reverse)${X.length ? (xg.length ? ` · ★ raras: tienes ${xh} de las ${xg.length} elegidas (hay ${X.length})` : ` · ${X.length} raras fuera de la numeración: marca con ★ las que quieras`) : ''}</span>` : ''}
       <div class="bar"><div style="width:${p}%"></div></div>
       <div class="between muted" style="flex-wrap:wrap"><span>Tu parte vale <b style="color:var(--tx)">${eur(val)}</b></span><span>Completarlo hoy: <b style="color:var(--tx)">${eur(missCost)}</b></span></div>
@@ -880,7 +943,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
           <div class="grid">${xi.map(i => tile(T[i], i)).join('')}</div>` : '');
     }
     el.querySelectorAll('[data-own]').forEach(b => b.onclick = ev => {
-      ev.stopPropagation(); const e = T[+b.dataset.own], id = e.c.card_id;
+      ev.stopPropagation(); const e = T[+b.dataset.own], id = e.c.card_id, was = owns(e);
       if (e.k) toggleVariant(id, e.c.set_id, e.v, vmap[id]);
       else {
         if (COL.cards[id]) { delete COL.cards[id]; if (COL.master) delete COL.master[id]; }
@@ -889,6 +952,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       }
       if (physical && owns(e)) { const i = entries(cards.slice().sort(numSort)).filter(x => !useGoal() || inGoal(x.c, opts.count)).findIndex(x => ekey(x) === ekey(e)); if (i >= 0) toast('📒 Va en la ' + spotTxt(binderSpot(akey, i))); }
       draw();
+      if (!was && owns(e)) { const t = el.querySelector(`[data-own="${b.dataset.own}"]`); const tl = t && t.closest('.tile'); if (tl) { tl.classList.add('gotfx'); setTimeout(() => tl.classList.remove('gotfx'), 1300); } }
     });
     el.querySelectorAll('[data-pick]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const id = b.dataset.pick; COL.picks ||= {};
       if (COL.picks[id]) delete COL.picks[id]; else COL.picks[id] = 1; saveCol(); draw(); });
@@ -1498,7 +1562,7 @@ function viewCard(cardId) {
     $view.innerHTML = `<div class="stack cardpage">
       <div class="grabber" aria-hidden="true"></div>
       <div class="row"><a href="#/set/${encodeURIComponent(c.set_id)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}${c.rarity && c.rarity !== 'None' ? ' · ' + esc(c.rarity) : ''}</span></div>
-      <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name)}
+      <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoKind(c, sel)}" `)}
         <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
         <div class="big">${eur(p)}</div>${pcm == null ? (manualOf(cardId) != null
           ? `<span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
