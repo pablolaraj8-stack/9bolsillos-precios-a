@@ -1,0 +1,44 @@
+name: Precios TCGplayer (cartas en inglés, solo historial)
+
+# Guarda cada día los precios de TCGplayer en tcgplayer.db (release "datos").
+# No toca la app ni la base principal: si falla, 9Bolsillos sigue igual.
+
+on:
+  schedule:
+    - cron: "43 5 * * *"   # todos los días a las 05:43 UTC (06:43 en Madrid en invierno)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tcgplayer.py", ".github/workflows/precios-tcgplayer.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tcgplayer
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: datos
+
+jobs:
+  guardar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar el historial actual (la primera vez no existe y se crea)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$RELEASE_TAG" --pattern tcgplayer.db --clobber || echo "No hay tcgplayer.db todavía: se empieza de cero"
+
+      - name: Añadir los precios de hoy
+        env:
+          POKEMONTCG_API_KEY: ${{ secrets.POKEMONTCG_API_KEY }}
+        run: python3 tcgplayer.py --db tcgplayer.db && ls -la tcgplayer.db
+
+      - name: Guardar el historial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" tcgplayer.db --clobber
