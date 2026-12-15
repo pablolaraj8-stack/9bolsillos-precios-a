@@ -31,7 +31,8 @@ jobs:
       - name: Descargar el historial actual (la primera vez no existe y se crea)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "$RELEASE_TAG" --pattern tcgplayer.db --clobber || echo "No hay tcgplayer.db todavía: se empieza de cero"
+        run: |
+          gh release download "$RELEASE_TAG" --pattern tcgplayer.db --clobber || echo "No hay tcgplayer.db todavía, se empieza de cero"
 
       - name: Añadir los precios de hoy
         env:
