@@ -924,7 +924,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       const c = e.c, has = owns(e), pr = priceOf(e), want = !has && wanted(e);
       const ext = goal && !isB(c), picked = ext && (isPick(c.card_id) || has);
       const vl = e.k ? (e.v ? vLabel(e.v) : 'Estándar') : '';
-      return `<div class="tile ${has ? 'has' : 'miss'}${want ? ' want' : ''}${ext && !picked ? ' nopick' : ''}" data-open="${esc(c.card_id)}" title="${pocket ? esc(pocket) : ''}${want ? (pocket ? ' · ' : '') + 'En tu lista de deseos' : ''}">
+      return `<div class="tile ${has ? 'has' : 'miss'}${want ? ' want' : ''}${ext && !picked ? ' nopick' : ''}${key.startsWith('set:') && !isB(c) ? ' xr' : ''}" data-open="${esc(c.card_id)}" title="${pocket ? esc(pocket) : ''}${want ? (pocket ? ' · ' : '') + 'En tu lista de deseos' : ''}">
         <div class="img"><span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || (window.IMG_FB || {})[c.card_id] ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', '')}
           ${e.v && e.v.pattern ? `<span class="vtag">${esc(e.v.pattern)}</span>` : e.v && e.v.variant === 'reverse' ? '<span class="vtag">Reverse</span>' : e.k && e.v && e.v.stamp ? `<span class="vtag">${esc(e.v.stamp)}</span>` : ''}
           <button class="own" data-own="${i}" aria-label="${has ? 'Quitar de' : 'Añadir a'} mi colección: ${esc(c.name)} ${esc(vl)}">${has ? '✓' : '＋'}</button>${want ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : ''}${ext ? `<button class="pickb ${picked ? 'on' : ''}" data-pick="${esc(c.card_id)}" ${has || isWant(c.card_id) ? 'disabled' : ''} aria-pressed="${picked}" aria-label="${picked ? 'Quitar de' : 'Añadir a'} mi objetivo: ${esc(c.name)}">${picked ? '★' : '☆'}</button>` : ''}</div>
@@ -939,8 +939,18 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       const idx = T.map((e, i) => i).filter(i => (!goal || isB(T[i].c)) && okF(i));
       const xi = goal ? T.map((e, i) => i).filter(i => !isB(T[i].c) && (browseFilter !== 'miss' || !owns(T[i]))).sort((a, b) => numSort(T[a].c, T[b].c)) : [];
       el.innerHTML = `<div class="grid">${idx.map(i => tile(T[i], i)).join('')}</div>` + (idx.length || xi.length ? '' : '<p class="muted">Nada que mostrar con este filtro.</p>')
-        + (xi.length ? `<div class="col" style="gap:4px;margin:22px 0 10px"><h2 style="margin:0">Raras del set</h2><span class="muted" style="font-size:13px">Fuera de la numeración. Toca ☆ en las que te gusten para que cuenten en tu objetivo; las de tu lista de deseos (♥) cuentan solas. Las demás no cuentan.</span></div>
+        + (xi.length ? `<div class="col" id="rarasec" style="gap:4px;margin:22px 0 10px"><h2 style="margin:0">Raras del set</h2><span class="muted" style="font-size:13px">Fuera de la numeración. Toca ☆ en las que te gusten para que cuenten en tu objetivo; las de tu lista de deseos (♥) cuentan solas. Las demás no cuentan.</span></div>
           <div class="grid">${xi.map(i => tile(T[i], i)).join('')}</div>` : '');
+      // Botón para saltar directamente a las raras (las de fuera de la numeración del set)
+      const nr = new Set([...el.querySelectorAll('.tile.xr')].map(t => t.dataset.open)).size;
+      if (nr) {
+        el.insertAdjacentHTML('afterbegin', `<button class="pill rarego" id="rarego">✨ Ir a las raras · ${nr}</button>`);
+        el.querySelector('#rarego').onclick = () => {
+          const t = el.querySelector('#rarasec') || el.querySelector('.tile.xr'); if (!t) return;
+          t.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' });
+          el.querySelectorAll('.tile.xr').forEach(x => { x.classList.remove('xrflash'); void x.offsetWidth; x.classList.add('xrflash'); });
+        };
+      }
     }
     el.querySelectorAll('[data-own]').forEach(b => b.onclick = ev => {
       ev.stopPropagation(); const e = T[+b.dataset.own], id = e.c.card_id, was = owns(e);
