@@ -2,10 +2,10 @@
 Guarda cada día los precios de TCGplayer (cartas en inglés, USD) en tcgplayer.db.
 
 No se muestra en la app: es solo para ir acumulando historial de las cartas en
-inglés por si algún día se coleccionan. Los datos salen de la API pública de
-pokemontcg.io (sin scraping).
+inglés por si algún día se coleccionan. Los datos salen de tcgcsv.com, que publica
+cada día una copia pública de los precios de TCGplayer (sin scraping). Incluye también el sellado en inglés.
 
-- Tabla `cards`: una fila por carta (id de pokemontcg.io, set, número, nombre).
+- Tabla `cards`: una fila por producto (id de TCGplayer, set, número, nombre, rareza; el sellado no tiene número).
 - Tabla `history`: precio de mercado y más bajo en céntimos de USD, por variante.
   Solo cartas de al menos 0,25 $. Diario los últimos N días (90 por defecto);
   más antiguo, solo el lunes de cada semana (igual que update_prices.py).
@@ -13,11 +13,11 @@ pokemontcg.io (sin scraping).
 
 Uso:
   python3 tcgplayer.py --db tcgplayer.db [--keep-daily 90]
-  (si existe la variable POKEMONTCG_API_KEY se usa como clave; sin ella también funciona, más lento)
 """
-import argparse, datetime as dt, json, os, re, sqlite3, sys, time, urllib.request
+import argparse, datetime as dt, json, re, sqlite3, sys, time, urllib.request
 
-API = "https://api.pokemontcg.io/v2/cards"
+BASE = "https://tcgcsv.com/tcgplayer/3"   # 3 = Pokémon (en inglés)
+PAUSE = 0.2
 ECB = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
 PAGE = 250
 MIN_USD = 0.25
@@ -53,34 +53,32 @@ def cents(v):
 
 
 def fetch_all():
-    """Set por set (las páginas grandes de la API dan errores 500). Si un set falla, se salta y sigue;
-    solo se da por mala la descarga si falta más de un 10 % de las cartas."""
-    key = os.environ.get("POKEMONTCG_API_KEY", "").strip()
-    headers = {"X-Api-Key": key} if key else {}
-    pause = 0.3 if key else 1.5
-    sets = json.loads(get("https://api.pokemontcg.io/v2/sets?pageSize=250&select=id,total,printedTotal", headers))["data"]
-    expected = sum(x.get("total") or 0 for x in sets)
+    """Grupo (set) por grupo desde tcgcsv.com. Si un grupo falla, se salta y sigue;
+    solo se da por mala la descarga si falla más de un 10 % de los grupos."""
+    groups = json.loads(get(f"{BASE}/groups"))["results"]
     cards, failed = [], []
-    for i, st in enumerate(sets, 1):
-        page = 1
+    for i, g in enumerate(groups, 1):
+        gid = g["groupId"]
         try:
-            while True:
-                url = f"{API}?q=set.id:{st['id']}&page={page}&pageSize={PAGE}&select=id,name,number,rarity,set,tcgplayer"
-                d = json.loads(get(url, headers, tries=4))
-                cards += d.get("data", [])
-                if page * PAGE >= d.get("totalCount", 0):
-                    break
-                page += 1
-                time.sleep(pause)
+            prods = json.loads(get(f"{BASE}/{gid}/products", tries=3))["results"]
+            prices = json.loads(get(f"{BASE}/{gid}/prices", tries=3))["results"]
         except Exception as e:
-            failed.append(st["id"])
-            print(f"  set {st['id']} saltado ({e})", flush=True)
-        if i % 20 == 0:
-            print(f"  {i}/{len(sets)} sets, {len(cards)} cartas", flush=True)
-        time.sleep(pause)
-    print(f"  total: {len(cards)} cartas de {expected} esperadas; sets saltados: {', '.join(failed) or 'ninguno'}")
-    if not cards or len(cards) < 0.9 * expected:
-        raise RuntimeError(f"descarga incompleta ({len(cards)} de {expected})")
+            failed.append(str(gid))
+            print(f"  grupo {gid} saltado ({e})", flush=True)
+            continue
+        byp = {}
+        for p in prices:
+            byp.setdefault(p["productId"], {})[p.get("subTypeName") or "Normal"] = {"market": p.get("marketPrice"), "low": p.get("lowPrice")}
+        for pr in prods:
+            ext = {x.get("name"): x.get("value") for x in pr.get("extendedData") or []}
+            cards.append({"id": str(pr["productId"]), "name": pr.get("name"), "number": ext.get("Number"), "rarity": ext.get("Rarity"),
+                          "set": {"id": str(gid), "name": g.get("name")}, "tcgplayer": {"prices": byp.get(pr["productId"], {})}})
+        if i % 25 == 0:
+            print(f"  {i}/{len(groups)} sets, {len(cards)} productos", flush=True)
+        time.sleep(PAUSE)
+    print(f"  total: {len(cards)} productos de {len(groups)} sets; saltados: {', '.join(failed) or 'ninguno'}")
+    if not cards or len(failed) > 0.1 * len(groups):
+        raise RuntimeError(f"descarga incompleta ({len(failed)} de {len(groups)} sets fallaron)")
     return cards
 
 
@@ -124,7 +122,7 @@ def run(db_path, keep_daily):
     db.commit()
     db.execute("VACUUM")
     days = db.execute("SELECT COUNT(DISTINCT day) FROM history").fetchone()[0]
-    return (f"OK: {len(cards)} cartas, {len(hist)} precios guardados del {today}. "
+    return (f"OK: {len(cards)} productos, {len(hist)} precios guardados del {today}. "
             f"Días en el historial: {days}." + (f" Compactados {len(drop)} días antiguos." if drop else ""))
 
 

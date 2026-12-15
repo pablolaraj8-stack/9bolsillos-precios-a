@@ -5,7 +5,7 @@ name: Precios TCGplayer (cartas en inglés, solo historial)
 
 on:
   schedule:
-    - cron: "43 5 * * *"   # todos los días a las 05:43 UTC (06:43 en Madrid en invierno)
+    - cron: "13 21 * * *"  # todos los días a las 21:13 UTC (tcgcsv se actualiza hacia las 20:00 UTC)
   workflow_dispatch:
   push:
     branches: [main]
@@ -35,8 +35,6 @@ jobs:
           gh release download "$RELEASE_TAG" --pattern tcgplayer.db --clobber || echo "No hay tcgplayer.db todavía, se empieza de cero"
 
       - name: Añadir los precios de hoy
-        env:
-          POKEMONTCG_API_KEY: ${{ secrets.POKEMONTCG_API_KEY }}
         run: python3 tcgplayer.py --db tcgplayer.db && ls -la tcgplayer.db
 
       - name: Guardar el historial
