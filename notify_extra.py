@@ -4,6 +4,7 @@
 - Precio objetivo de sellado: «avísame si la ETB X baja de 55 €».
 - Resumen de la semana (domingos): cuánto ha cambiado tu colección y qué se ha movido más.
 - Cartas nuevas de Tomokazu Komiya en sets japoneses.
+- Reventa: sellado en tiendas españolas que deja beneficio vendiéndolo en Cardmarket (tras la comisión).
 
 Cada usuario puede apagarlos en Ajustes (chollos, weeklyOff, komiyaOff en su colección).
 """
@@ -96,6 +97,11 @@ def run(a, db, subs, users, webpush, WebPushException, claims, now, api):
         stock, ref = shop_view(shops.get(str(cm)), tr, envio)
         opts = ([(stock[0]['tot'], stock[0]['s'], stock[0]['t'])] if stock else []) + ([(low + CM_SHIP, 'Cardmarket', None)] if low is not None else [])
         return (min(opts) if opts else None), stock, ref
+
+    # precio de venta prudente en Cardmarket: el menor entre tendencia y media de 30 días
+    sell_ref = {r[0]: min(x for x in r[1:] if x) for r in db.execute(
+        "SELECT p.cm_product_id, p.trend, p.avg30 FROM prices p JOIN cm_products c USING(cm_product_id) WHERE c.kind='sealed'")
+        if r[1] or r[2]}
 
     madrid = datetime.now(ZoneInfo('Europe/Madrid'))
     for col in cols:
@@ -204,6 +210,21 @@ def run(a, db, subs, users, webpush, WebPushException, claims, now, api):
                 if P.send(uid, '🆕 Preventa: ' + ', '.join(sets_), '\n'.join(lines[:5]), site + '/#/ofertas', '9b-preventa'):
                     P.log(uid, [('pv:' + hashlib.md5(x['u'].encode()).hexdigest()[:16], x['p']) for x in new], now)
 
+        # 8) reventa: sellado en una tienda española que, revendido en Cardmarket, deja beneficio
+        if not d.get('reventaOff') and shops:
+            hits, clear = reventa(shops, sell_ref, envio, d.get('reventaMin') or REV_MIN_EUR), []
+            keys = {h[0] for h in hits}
+            clear = [k for (u, k) in logs if u == uid and k.startswith('rv:') and k not in keys]
+            P.unlog(uid, clear)
+            new = [h for h in hits if logs.get((uid, h[0])) is None or h[1]['tot'] <= logs[(uid, h[0])] * 0.95]
+            if new:
+                new.sort(key=lambda h: -h[3])
+                lines = [f"{o['t'][:55]}: {eur(o['tot'])} en {o['s']} → +{eur(g)} vendiéndolo en Cardmarket" for _, o, _, g in new[:4]]
+                lines += [f'y {len(new) - 4} más'] if len(new) > 4 else []
+                t = '💸 Sellado para revender con beneficio' if len(new) == 1 else f'💸 {len(new)} sellados para revender con beneficio'
+                if P.send(uid, t, '\n'.join(lines), site + '/#/ofertas', '9b-reventa'):
+                    P.log(uid, [(k, o['tot']) for k, o, _, _ in new], now)
+
         # 7) metas: el día 1 de cada mes
         if madrid.day == 1 and d.get('goals') and not d.get('goalsOff'):
             key = 'goal:' + madrid.strftime('%Y-%m')
@@ -212,6 +233,32 @@ def run(a, db, subs, users, webpush, WebPushException, claims, now, api):
                 if body and P.send(uid, '🎯 Cómo van tus metas', body, site + '/#/metas', '9b-metas'):
                     P.log(uid, [(key, 0)], now)
     return P.sent
+
+
+CM_FEE = 0.05        # comisión de Cardmarket a vendedores particulares
+REV_MIN_EUR = 10.0   # beneficio mínimo por unidad para avisar
+REV_MIN_PCT = 0.15   # y al menos un 15 % sobre lo que pagas
+
+
+def reventa(shops, sell_ref, envio, min_eur=REV_MIN_EUR):
+    """Sellado con stock en una tienda española cuyo precio (con envío) queda claramente por debajo de lo que
+    te quedaría vendiéndolo en Cardmarket (precio prudente menos comisión). El envío al comprador lo paga él."""
+    out = []
+    for cm, offers in shops.items():
+        if cm.startswith('_'):
+            continue
+        ref = sell_ref.get(int(cm))
+        if not ref:
+            continue
+        stock, _ = shop_view(offers, ref, envio)
+        if not stock:
+            continue
+        o = stock[0]
+        net = ref * (1 - CM_FEE)
+        gain = round(net - o['tot'], 2)
+        if gain >= min_eur and gain >= o['tot'] * REV_MIN_PCT:
+            out.append(('rv:' + cm, o, net, gain))
+    return out
 
 
 TIPO = {'etb': 'ETB', 'etbpc': 'ETB Pokémon Center', 'box': 'Caja de sobres', 'box18': 'Caja de 18 sobres', 'bundle': 'Lote de 6 sobres', 'bb': 'Combina y Combate',
