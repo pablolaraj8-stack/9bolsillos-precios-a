@@ -514,16 +514,38 @@ function holoStyle(c, v) {
 const artBox = d => (d || '9999') < '2003' ? '--ax:11.5%;--ay:10%;--aw:77%;--ah:36.5%' : '--ax:8%;--ay:10.5%;--aw:84%;--ah:39.5%';
 let ORI_ON = false, ORI_EL = null;
 function holoFx(im) {
-  const kind = im.dataset.holo; im.classList.add('hfx'); if (!kind || REDUCED) return;
-  const [fx, area] = kind.split(' '), box = im.dataset.box || '';
-  const w = document.createElement('span'); w.className = `holo fx-${fx} a-${area}`; im.replaceWith(w); w.appendChild(im);
-  w.insertAdjacentHTML('beforeend', '<i class="hshine"></i><i class="hglare"></i>');
+  const kind = im.dataset.holo || ''; im.classList.add('hfx'); if (REDUCED) return;
+  const [fx, area] = kind ? kind.split(' ') : ['none', 'full'], box = im.dataset.box || '';
+  // .holo inclina la carta; .flip la gira sobre sí misma; dentro van la cara (imagen + brillo) y el dorso
+  const w = document.createElement('span'); w.className = `holo fx-${fx} a-${area}`; im.replaceWith(w);
+  w.innerHTML = '<span class="flip"><span class="face"></span><span class="cback" aria-hidden="true"><img src="icon-192.png" alt=""><b>9Bolsillos</b></span></span>';
+  const flip = w.querySelector('.flip'), face = w.querySelector('.face'); face.appendChild(im);
+  face.insertAdjacentHTML('beforeend', '<i class="hshine"></i><i class="hglare"></i>');
+  let spin = null;   // { a: ángulo, t: último instante, stop: parar en la cara }
   const set = (x, y, o = 1) => { x = Math.max(0, Math.min(1, x)); y = Math.max(0, Math.min(1, y));
-    w.style.cssText = `${box};--mx:${(x * 100).toFixed(1)}%;--my:${(y * 100).toFixed(1)}%;--px:${(x * 100).toFixed(1)};--py:${(y * 100).toFixed(1)};--rx:${((y - .5) * -12).toFixed(2)}deg;--ry:${((x - .5) * 16).toFixed(2)}deg;--o:${o}`; };
-  const rest = () => set(.5, .5, .4);
-  w.addEventListener('pointermove', ev => { const r = w.getBoundingClientRect(); set((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height); });
+    w.style.cssText = `${box};--mx:${(x * 100).toFixed(1)}%;--my:${(y * 100).toFixed(1)}%;--px:${(x * 100).toFixed(1)};--py:${(y * 100).toFixed(1)};--rx:${spin ? 0 : ((y - .5) * -12).toFixed(2)}deg;--ry:${spin ? 0 : ((x - .5) * 16).toFixed(2)}deg;--o:${o}`; };
+  const rest = () => { if (!spin) set(.5, .5, .4); };
+  // Tocar la carta: empieza a girar despacio sobre sí misma (una vuelta cada 7 s); tocar otra vez: vuelve de cara
+  const TURN = 7000;
+  const frame = t => {
+    if (!spin || !w.isConnected) { spin = null; return; }
+    const dt = Math.min(64, t - spin.t); spin.t = t;
+    if (spin.stop) { const left = (360 - (spin.a % 360)) % 360; spin.a += Math.min(left, Math.max(.6, left * .08)); if (left <= .6) { spin.a = 0; flip.style.transform = ''; w.classList.remove('spinning', 'back'); spin = null; rest(); return; } }
+    else spin.a += dt / TURN * 360;
+    const a = spin.a % 360, rad = a * Math.PI / 180;
+    flip.style.transform = `perspective(1100px) rotateY(${a.toFixed(2)}deg)`;
+    w.classList.toggle('back', Math.cos(rad) < 0);
+    set(.5 + Math.sin(rad) * .55, .45, .25 + Math.abs(Math.sin(rad)) * .75);   // el brillo barre la carta al girar
+    requestAnimationFrame(frame);
+  };
+  w.addEventListener('click', () => {
+    if (spin && !spin.stop) { spin.stop = true; return; }
+    if (spin) { spin.stop = false; return; }
+    spin = { a: 0, t: performance.now(), stop: false }; w.classList.add('spinning'); requestAnimationFrame(frame);
+  });
+  w.addEventListener('pointermove', ev => { if (spin) return; const r = w.getBoundingClientRect(); set((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height); });
   w.addEventListener('pointerleave', rest); w.addEventListener('pointercancel', rest);
-  ORI_EL = { w, set };
+  ORI_EL = { w, set: (x, y, o) => { if (!spin) set(x, y, o); } };
   const start = () => { if (ORI_ON) return; ORI_ON = true;
     addEventListener('deviceorientation', ev => { const t = ORI_EL; if (!t || !t.w.isConnected || ev.gamma == null || t.w.matches(':hover')) return; t.set(.5 + ev.gamma / 40, .5 + (ev.beta - 40) / 40, .9); }); };
   if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') w.addEventListener('click', () => DeviceOrientationEvent.requestPermission().then(r => { if (r === 'granted') start(); }).catch(() => {}), { once: true });

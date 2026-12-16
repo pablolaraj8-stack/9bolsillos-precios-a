@@ -379,7 +379,19 @@ ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;l
 .chartwrap .cursor:not([hidden])~.cend{opacity:0}
 /* brillo holo de la carta: se mueve con el dedo o al inclinar el móvil */
 .holo{position:relative;display:inline-block;line-height:0;border-radius:14px;transform:perspective(900px) rotateX(var(--rx,0)) rotateY(var(--ry,0));transition:transform .18s ease-out;will-change:transform;touch-action:pan-y}
-.holo>.hero{display:block}
+.holo .hero{display:block}
+.holo .flip{position:relative;display:block;border-radius:14px;transform-origin:50% 50%;will-change:transform}
+.holo .face{position:relative;display:block;border-radius:14px}
+.holo.fx-none .hshine{display:none}
+.holo.spinning{cursor:pointer}.holo{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.holo.spinning .flip{filter:drop-shadow(0 14px 24px rgba(0,0,0,.45))}
+/* dorso propio de 9Bolsillos (se ve al girar la carta) */
+.holo .cback{position:absolute;inset:0;display:none;line-height:1.2;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:14px;transform:scaleX(-1);overflow:hidden;
+  background:radial-gradient(circle at 50% 42%,#1f6b52 0,#0f3d30 38%,#0a1f1a 75%),#0a1f1a;box-shadow:inset 0 0 0 7px #E3B341,inset 0 0 0 9px #8a6a22,inset 0 0 0 14px #0a1f1a,inset 0 0 0 15px #3DDC9755}
+.holo .cback::before{content:"";position:absolute;inset:0;background:repeating-radial-gradient(circle at 50% 42%,#ffffff08 0 2px,#0000 2px 14px),repeating-conic-gradient(from 0deg at 50% 42%,#3DDC970f 0 6deg,#0000 6deg 18deg)}
+.holo .cback img{position:relative;width:34%;border-radius:22%;box-shadow:0 0 0 3px #E3B341,0 0 28px #3DDC9799}
+.holo .cback b{position:relative;font-size:clamp(14px,5vw,22px);letter-spacing:.06em;color:#F2F4F7;text-shadow:0 2px 8px #000}
+.holo.back .face{visibility:hidden}.holo.back .cback{display:flex}
 .holo i{position:absolute;inset:0;border-radius:14px;pointer-events:none;transition:opacity .25s}
 /* texturas: cada carta brilla como su lámina real (rareza + tipo de lámina de la versión) */
 .holo{--sheen:linear-gradient(115deg,transparent 22%,#ff5f9e 31%,#ffd75f 38%,#5fffb4 45%,#5fd4ff 52%,#b45fff 59%,transparent 68%) var(--mx,50%) var(--my,50%)/260% 260%;
