@@ -811,7 +811,14 @@ function viewSets() {
 }
 
 /* ---------- navegador de cartas compartido: cuadrícula o álbum de 9 bolsillos ---------- */
-let browseFilter = 'all', browseMode = 'grid';
+let browseFilter = 'all', browseMode = 'grid', ALB_PART = 'base';
+// Raras elegidas de cada set, en el orden en que las marcas (★ o ♥): así van en tu álbum de raras
+const rareList = setId => ((COL.rareOrder ||= {})[setId] ||= []);
+function rareAdd(cardId, setId) { if (!setId) setId = (q('SELECT set_id FROM cards WHERE card_id=?', [cardId])[0] || {}).set_id; if (!setId) return; const L = rareList(setId);
+  // Primera vez en este set: las que ya tenías elegidas de antes van delante, por número
+  if (!L.length) q('SELECT card_id, set_id, local_id FROM cards WHERE set_id=? ORDER BY CAST(local_id AS INTEGER), local_id', [setId]).forEach(c => { if (c.card_id !== cardId && !isBaseCard(c) && isPick(c.card_id)) L.push(c.card_id); });
+  if (!L.includes(cardId)) L.push(cardId); }
+function rareDrop(cardId, setId) { if (COL.cards[cardId] || isPick(cardId)) return; const L = (COL.rareOrder || {})[setId]; if (L) { const i = L.indexOf(cardId); if (i >= 0) L.splice(i, 1); } }
 const SORT = { set: 'num', ill: 'old' };
 const SORTS = { set: [['num', 'Número'], ['price_desc', 'Precio: mayor primero'], ['price_asc', 'Precio: menor primero'], ['name', 'Nombre']],
   ill: [['old', 'Lanzamiento: antiguas primero'], ['new', 'Lanzamiento: recientes primero'], ['price_desc', 'Precio: mayor primero'], ['price_asc', 'Precio: menor primero'], ['name', 'Nombre']] };
@@ -934,6 +941,11 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
   // Modo base (sets que no son máster): la numeración oficial + las raras elegidas con ★
   const useGoal = () => kind === 'set' && !MASTER && opts.count > 0;
   const isB = c => isBaseCard(c, opts.count);
+  // Raras elegidas (★ o ♥, y las que ya tienes de esas) en el orden en que las marcaste; las antiguas, por número
+  const rareEntries = X => { const sid = key.slice(4), L = rareList(sid);
+    const inL = e => L.includes(e.c.card_id), mem = X.filter(e => isPick(e.c.card_id) || (owns(e) && inL(e)));
+    mem.filter(e => !inL(e)).sort((a, b) => numSort(a.c, b.c)).forEach(e => L.push(e.c.card_id));
+    return mem.sort((a, b) => L.indexOf(a.c.card_id) - L.indexOf(b.c.card_id)); };
   const draw = () => {
     const ALL = entries(), goal = useGoal();
     const E = goal ? ALL.filter(e => inGoal(e.c, opts.count)) : ALL;
@@ -948,7 +960,9 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
     if (done && PCT_SEEN[pk] != null && PCT_SEEN[pk] < 100) setTimeout(() => { const st = headEl.closest('.stack'); celebrate(st && getComputedStyle(st).getPropertyValue('--sc1').trim() ? `rgb(${getComputedStyle(st).getPropertyValue('--sc1').trim()})` : null); }, 120);
     PCT_SEEN[pk] = p; headEl.classList.toggle('done', done);
     headEl.innerHTML = `<div class="between"><b>${MASTER ? 'Máster set: ' : ''}Tienes ${have} de ${E.length}${MASTER ? ' versiones' : ''}${done ? ' <span class="donebadge">✓ Completo</span>' : ''}</b><b class="up" style="font-size:22px">${Math.round(p)} %</b></div>
-      ${goal ? `<span class="muted" style="font-size:13px">Base ${have - xh}/${E.length - xg.length} (numeración ${opts.count}, sin reverse)${X.length ? (xg.length ? ` · ★ raras: tienes ${xh} de las ${xg.length} elegidas (hay ${X.length})` : ` · ${X.length} raras fuera de la numeración: marca con ★ las que quieras`) : ''}</span>` : ''}
+      ${goal ? (() => { const part = (L, raras) => { const h = L.filter(owns), m = L.filter(e => !owns(e)), c = m.reduce((t, e) => t + (priceOf(e) || 0), 0);
+          return `<div class="part${L.length && !m.length ? ' ok' : ''}"><span>${raras ? '★ Raras elegidas' : 'Base · ' + opts.count}</span><b>${h.length}/${L.length}</b><em>${!L.length ? (X.length ? `Marca con ★ las que quieras (hay ${X.length})` : 'Este set no tiene') : m.length ? `Te faltan ${m.length} · ${eur(c)}` : '✓ Completas'}</em></div>`; };
+        return `<div class="parts">${part(E.filter(e => isB(e.c)), false)}${X.length ? part(xg, true) : ''}</div>`; })() : ''}
       <div class="bar"><div style="width:${p}%"></div></div>
       <div class="between muted" style="flex-wrap:wrap"><span>Tu parte vale <b style="color:var(--tx)">${eur(val)}</b></span><span>Completarlo hoy: <b style="color:var(--tx)">${eur(missCost)}</b></span></div>
       ${key.startsWith('set:') && missCost > 0 ? finishLine(missCost, E.length - have) : ''}
@@ -971,8 +985,15 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
         <span class="nm">${esc(c.name)}</span>${vl ? `<span class="num" style="font-weight:600">${esc(vl)}</span>` : ''}<span class="pr">${eur(pr)}</span></div>`;
     };
     if (browseMode === 'album') {
-      const byKey = {}; E.forEach(e => byKey[ekey(e)] = e);
-      renderBinder({ akey, E, tile, el, draw, ids: physical ? E.map(ekey) : null, label: k => { const e = byKey[k]; return e ? `${e.c.local_id} ${e.c.name}${e.k && e.v ? ' (' + vLabel(e.v) + ')' : ''}` : k; } });
+      const byKey = {}; T.forEach(e => byKey[ekey(e)] = e);
+      const split = goal && X.length, part = split ? ALB_PART : 'base';
+      const AE = !split ? E : part === 'raras' ? rareEntries(X) : E.filter(e => isB(e.c)), ak = part === 'raras' ? akey + ':raras' : akey;
+      renderBinder({ akey: ak, E: AE, tile: (e, i, pk) => tile(e, T.indexOf(e), pk), el, draw, ids: physical ? AE.map(ekey) : null, label: k => { const e = byKey[k]; return e ? `${e.c.local_id} ${e.c.name}${e.k && e.v ? ' (' + vLabel(e.v) + ')' : ''}` : k; } });
+      if (split) {
+        el.insertAdjacentHTML('afterbegin', `<div class="col" style="gap:6px;margin-bottom:10px">${seg('ap', [['base', `Base · ${E.filter(e => isB(e.c)).length}`], ['raras', `★ Raras · ${rareEntries(X).length}`]], part)}
+          ${part === 'raras' ? `<span class="muted" style="font-size:13px">${AE.length ? 'Solo las que has marcado con ★ o ♥, en el orden en que las marcaste. La siguiente que marques va detrás.' : 'Aún no has elegido ninguna. Marca con ★ las raras que quieras en Cuadrícula.'}</span>` : ''}</div>`);
+        el.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { ALB_PART = b.dataset.ap; draw(); });
+      }
     } else {
       const okF = i => browseFilter === 'all' || (browseFilter === 'have' ? owns(T[i]) : !owns(T[i]));
       const idx = T.map((e, i) => i).filter(i => (!goal || isB(T[i].c)) && okF(i));
@@ -999,12 +1020,15 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
         else { const v = bestBaseV(vmap[id]); COL.cards[id] = { set: e.c.set_id, cm: v ? v.cm_product_id : null, variant: v ? v.variant : null, qty: 1 }; }
         saveCol();
       }
-      if (physical && owns(e)) { const i = entries(cards.slice().sort(numSort)).filter(x => !useGoal() || inGoal(x.c, opts.count)).findIndex(x => ekey(x) === ekey(e)); if (i >= 0) toast('📒 Va en la ' + spotTxt(binderSpot(akey, i))); }
+      if (physical && owns(e)) { const all = entries(cards.slice().sort(numSort)), sp = useGoal() && !isB(e.c);
+        const L = !useGoal() ? all : sp ? rareEntries(all.filter(x => !isB(x.c))) : all.filter(x => isB(x.c));
+        const i = L.findIndex(x => ekey(x) === ekey(e)); if (i >= 0) toast((sp ? '📒 Álbum de raras: va en la ' : '📒 Va en la ') + spotTxt(binderSpot(sp ? akey + ':raras' : akey, i))); }
       draw();
       if (!was && owns(e)) { const t = el.querySelector(`[data-own="${b.dataset.own}"]`); const tl = t && t.closest('.tile'); if (tl) { tl.classList.add('gotfx'); setTimeout(() => tl.classList.remove('gotfx'), 1300); } }
     });
     el.querySelectorAll('[data-pick]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const id = b.dataset.pick; COL.picks ||= {};
-      if (COL.picks[id]) delete COL.picks[id]; else COL.picks[id] = 1; saveCol(); draw(); });
+      const sid = key.slice(4);
+      if (COL.picks[id]) { delete COL.picks[id]; rareDrop(id, sid); } else { COL.picks[id] = 1; rareAdd(id, sid); } saveCol(); draw(); });
     el.querySelectorAll('[data-open]').forEach(t => t.onclick = () => location.hash = '#/card/' + encodeURIComponent(t.dataset.open));
   };
   return draw;
@@ -1691,7 +1715,7 @@ function viewCard(cardId) {
     $view.querySelectorAll('[data-cpdel]').forEach(b => b.onclick = () => { readCopies(); cps.splice(+b.dataset.cpdel, 1); if (!cps.length) { delete COL.cards[cardId]; saveCol(); viewCard(cardId); return; } storeCopies(); draw(); });
     const save = document.getElementById('save'); if (save) save.onclick = () => { readCopies(); storeCopies(); toast('Guardado'); draw(); };
     const del = document.getElementById('del'); if (del) del.onclick = () => { delete COL.cards[cardId]; saveCol(); viewCard(cardId); };
-    const sa = document.getElementById('setal'); if (sa) sa.onclick = () => { const v = document.getElementById('tg').value, t = v === '' ? null : parseFloat(v); COL.alerts[sel.cm_product_id + '|' + (sel.variant || '')] = { card: cardId, cm: sel.cm_product_id, variant: sel.variant, target: t > 0 ? t : null, created: (al && al.created) || PRICE_DATE }; saveCol(); toast('Guardada en tu lista de deseos'); draw(); };
+    const sa = document.getElementById('setal'); if (sa) sa.onclick = () => { const v = document.getElementById('tg').value, t = v === '' ? null : parseFloat(v); COL.alerts[sel.cm_product_id + '|' + (sel.variant || '')] = { card: cardId, cm: sel.cm_product_id, variant: sel.variant, target: t > 0 ? t : null, created: (al && al.created) || PRICE_DATE }; rareAdd(cardId); saveCol(); toast('Guardada en tu lista de deseos'); draw(); };
     const da = document.getElementById('delal'); if (da) da.onclick = () => { delete COL.alerts[sel.cm_product_id + '|' + (sel.variant || '')]; saveCol(); draw(); };
     const se = document.getElementById('sell'); if (se) se.onclick = () => { COL.sell[cardId] = { qty: 1, price: p != null ? Math.round(p * 100) / 100 : null, cond: 'NM', lang: c.region === 'asia' ? 'JP' : 'ES', cm: sel ? sel.cm_product_id : null, variant: sel ? sel.variant : null }; saveCol(); toast('Añadida a tu lista de venta'); draw(); };
     const us = document.getElementById('unsell'); if (us) us.onclick = () => { delete COL.sell[cardId]; saveCol(); draw(); };
