@@ -950,6 +950,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
     const ALL = entries(), goal = useGoal();
     const E = goal ? ALL.filter(e => inGoal(e.c, opts.count)) : ALL;
     const X = goal ? ALL.filter(e => !isB(e.c)) : [];
+    if (goal && X.length) { const L = rareList(key.slice(4)), n0 = L.length; rareEntries(X); if (L.length !== n0) saveCol(); }
     const T = E.concat(X.filter(x => !E.includes(x)));   // índice común para los botones
     LIST_CTX = [...new Set(E.map(e => '#/card/' + encodeURIComponent(e.c.card_id)))];
     let have = 0, missCost = 0, val = 0;
@@ -1017,7 +1018,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       if (e.k) toggleVariant(id, e.c.set_id, e.v, vmap[id]);
       else {
         if (COL.cards[id]) { delete COL.cards[id]; if (COL.master) delete COL.master[id]; }
-        else { const v = bestBaseV(vmap[id]); COL.cards[id] = { set: e.c.set_id, cm: v ? v.cm_product_id : null, variant: v ? v.variant : null, qty: 1 }; }
+        else { const v = bestBaseV(vmap[id]); if (isPick(id)) rareAdd(id, e.c.set_id); COL.cards[id] = { set: e.c.set_id, cm: v ? v.cm_product_id : null, variant: v ? v.variant : null, qty: 1 }; }
         saveCol();
       }
       if (physical && owns(e)) { const all = entries(cards.slice().sort(numSort)), sp = useGoal() && !isB(e.c);
@@ -1783,11 +1784,11 @@ function viewWishlist() {
     const v = prompt(`¿Cuánto has pagado por ${a.info.name}? (€)`, a.now != null ? a.now.toFixed(2).replace('.', ',') : '');
     if (v === null) return;
     const price = parseFloat(String(v).replace(',', '.')) || null;
-    if (!a.card) { COL.extra[a.cm] = { qty: 1, added: PRICE_DATE, buy: price }; COL.purchases.push({ id: Date.now(), date: new Date().toISOString().slice(0, 10), type: 'single', desc: a.info.name, qty: 1, price, shop: '', cm: a.cm }); delete COL.alerts[a.key]; saveCol(); toast('Añadida a tu colección y a tus gastos'); viewWishlist(); return; }
+    if (!a.card) { COL.extra[a.cm] = { qty: 1, added: PRICE_DATE, buy: price }; COL.purchases.push({ id: Date.now(), date: new Date().toISOString().slice(0, 10), type: 'single', desc: a.info.name, qty: 1, price, shop: '', cm: a.cm }); if (a.card) rareAdd(a.card); delete COL.alerts[a.key]; saveCol(); toast('Añadida a tu colección y a tus gastos'); viewWishlist(); return; }
     const cur = COL.cards[a.card];
     if (cur) { cur.qty = (cur.qty || 1) + 1; if (cur.copies) cur.copies.push({ lang: null, cond: 'NM', buy: price }); } else COL.cards[a.card] = { set: a.card.slice(0, a.card.lastIndexOf('-')), cm: a.cm, variant: a.variant, qty: 1, buy: price };
     COL.purchases.push({ id: Date.now(), date: new Date().toISOString().slice(0, 10), type: 'single', desc: a.info.name + ' · ' + a.info.set_name, qty: 1, price, shop: '', card: a.card, cm: a.cm, variant: a.variant });
-    delete COL.alerts[a.key]; saveCol(); toast('Añadida a tu colección y a tus gastos'); viewWishlist();
+    if (a.card) rareAdd(a.card); delete COL.alerts[a.key]; saveCol(); toast('Añadida a tu colección y a tus gastos'); viewWishlist();
   });
 }
 
