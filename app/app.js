@@ -21,7 +21,10 @@ function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite');
   document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
 }
-function img(base, cls = 'thumb', alt = '', cardId = null) { return cardId && CUSTOM_IMG[cardId] ? `<img class="${cls}" alt="${esc(alt)}" src="${CUSTOM_IMG[cardId]}">` : imgTag(base, 'low', cls, alt); }
+/* ---------- idioma de cada carta: español (por defecto) o inglés ----------
+   COL.cardLang[card_id] = 'EN' → nombre, imagen y enlace a Cardmarket en inglés para esa carta */
+const isEn = id => !!(id && COL && COL.cardLang && COL.cardLang[id] === 'EN');
+function img(base, cls = 'thumb', alt = '', cardId = null) { return cardId && CUSTOM_IMG[cardId] ? `<img class="${cls}" alt="${esc(alt)}" src="${CUSTOM_IMG[cardId]}">` : imgTag(base, 'low', cls, alt, '', '', isEn(cardId)); }
 // Imágenes propias (fotos que sube el usuario), guardadas en el navegador
 const CUSTOM_IMG = {};
 // Logo del set: misma carpeta que las imágenes de sus cartas en TCGdex (logo.webp); español con respaldo en inglés
@@ -41,7 +44,7 @@ const LOGO_ERR = "var l=(this.dataset.fb||'').split('|').filter(Boolean);if(l.le
 // Enlace a Cardmarket: la carta en su ficha, filtrada por idioma (español en sets, japonés en lo asiático) y estado mínimo
 const CM_LANG = { int: 4, asia: 7 }, CM_COND = { MT: 1, NM: 2, EX: 3, GD: 4, LP: 5, PL: 6, PO: 7 };
 const cmCond = () => { try { return localStorage.getItem('cm_cond') || 'NM'; } catch (e) { return 'NM'; } };
-const cmFilter = region => `language=${CM_LANG[region] || 4}&minCondition=${CM_COND[cmCond()] || 2}`;
+const cmFilter = (region, en) => `language=${en ? 1 : (CM_LANG[region] || 4)}&minCondition=${CM_COND[cmCond()] || 2}`;
 // Cardmarket solo acepta sin sesión la dirección "bonita" de la carta (…/Singles/Set/Carta-V3-CRI116). 9B la aprende del Atajo.
 const toSafari = u => (/iPad|iPhone|iPod/.test(navigator.userAgent) ? u.replace(/^https:\/\//, 'x-safari-https://') : u);   // en iPhone, abrir en Safari (donde tienes la sesión), no en el navegador interno
 // Producto sellado: …/es/Pokemon/Products/<Categoría>/<Nombre> (dirección que Cardmarket abre sin sesión), solo ofertas en español
@@ -53,17 +56,17 @@ function cmSealedLink(x) {
     : 'https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=' + encodeURIComponent(x.name || '');
   return toSafari(u);
 }
-function cmProductLink(cm, region, rev) {
+function cmProductLink(cm, region, rev, en) {
   const saved = (COL.cmurl || {})[cm];
-  if (saved) return toSafari(`${saved}?${cmFilter(region)}${rev ? '&isReverseHolo=Y' : ''}`);
+  if (saved) return toSafari(`${saved}?${cmFilter(region, en)}${rev ? '&isReverseHolo=Y' : ''}`);
   // Dirección directa de la carta, montada como la forma Cardmarket: /Singles/<Set>/<Nombre>-V<n>-<CÓDIGO><número>
   const slug = cmSlug(cm);
-  if (slug) return toSafari(`https://www.cardmarket.com/es/Pokemon/Products/Singles/${slug}?${cmFilter(region)}${rev ? '&isReverseHolo=Y' : ''}`);
+  if (slug) return toSafari(`https://www.cardmarket.com/es/Pokemon/Products/Singles/${slug}?${cmFilter(region, en)}${rev ? '&isReverseHolo=Y' : ''}`);
   // Sin dirección directa: búsqueda por nombre dentro de su expansión (las fichas …?idProduct= piden iniciar sesión)
   let r = q('SELECT name, cm_expansion_id exp FROM cm_products WHERE cm_product_id = ?', [cm])[0];
   if (!r && HAS_EXTRA) r = q('SELECT name, cm_expansion_id exp FROM cm_extra WHERE cm_product_id = ?', [cm])[0];
   const nm = ((r || {}).name || '').replace(/\s*\[.*?\]\s*/g, ' ').trim();
-  return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=' + encodeURIComponent(nm || '') + (r && r.exp ? '&idExpansion=' + r.exp : '') + '&' + cmFilter(region));
+  return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=' + encodeURIComponent(nm || '') + (r && r.exp ? '&idExpansion=' + r.exp : '') + '&' + cmFilter(region, en));
 }
 function cmSlugify(t) {
   return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’`.]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -82,10 +85,10 @@ function cmSlug(cm) {
 }
 function cmLink(v, c) {
   const region = (c && c.region) || (c && c.card_id && (q('SELECT s.region FROM cards c JOIN sets s USING(set_id) WHERE card_id=?', [c.card_id])[0] || {}).region) || 'int';
-  if (v && v.cm_product_id) return cmProductLink(v.cm_product_id, region, isRevHolo(v));
+  if (v && v.cm_product_id) return cmProductLink(v.cm_product_id, region, isRevHolo(v), isEn(c && c.card_id));
   return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Singles?searchString=' + encodeURIComponent((c && (c.name_en || c.name)) || ''));
 }
-function cardImg(c, size, cls, alt) { return CUSTOM_IMG[c.card_id] ? `<img ${cls ? `class="${cls}"` : ''} alt="${esc(alt || '')}" src="${CUSTOM_IMG[c.card_id]}">` : imgTag(c.image_base, size, cls, alt || '', `data-cid="${esc(c.card_id)}" data-sz="${size}" onload="if(window.imgOk)imgOk(this)"`, (window.IMG_FB || {})[c.card_id] || ''); }
+function cardImg(c, size, cls, alt) { return CUSTOM_IMG[c.card_id] ? `<img ${cls ? `class="${cls}"` : ''} alt="${esc(alt || '')}" src="${CUSTOM_IMG[c.card_id]}">` : imgTag(c.image_base, size, cls, alt || '', `data-cid="${esc(c.card_id)}" data-sz="${size}" onload="if(window.imgOk)imgOk(this)"`, (window.IMG_FB || {})[c.card_id] || '', isEn(c.card_id)); }
 async function loadCustomImgs() {
   const d = await idb();
   await new Promise(r => { const req = d.transaction('files').objectStore('files').openCursor(); req.onsuccess = () => { const cur = req.result; if (!cur) return r(); if (String(cur.key).startsWith('img:')) CUSTOM_IMG[String(cur.key).slice(4)] = cur.value; cur.continue(); }; req.onerror = () => r(); });
@@ -104,15 +107,16 @@ function resizeImage(file) {
 
 
 // Imagen en español si existe; si no, en inglés; si tampoco, se oculta y queda el nombre
-function imgUrls(base, size) {
+function imgUrls(base, size, preferEn) {
   if (!base) return [null, null];
   const en = base + '/' + size + '.webp';
+  if (preferEn && base.includes('/en/')) return [en, base.replace('/en/', '/es/') + '/' + size + '.webp'];
   return base.includes('/en/') ? [base.replace('/en/', '/es/') + '/' + size + '.webp', en] : [en, ''];
 }
 const IMG_ERR = "var l=(this.dataset.fb||'').split('|').filter(Boolean);if(l.length){this.src=l.shift();this.dataset.fb=l.join('|')}else{if(window.imgRescue&&imgRescue(this))return;this.style.visibility='hidden';var n=this.parentNode&&this.parentNode.querySelector('.fbn');if(n)n.style.display='';if(window.noImg)noImg(this)}";
-function imgTag(base, size, cls, alt, extra = '', more = '') {
+function imgTag(base, size, cls, alt, extra = '', more = '', preferEn = false) {
   // more: otra imagen de reserva (CollectHolo) por si TCGdex aún no tiene la de esta carta
-  let [src, fb] = imgUrls(base, size);
+  let [src, fb] = imgUrls(base, size, preferEn);
   if (!src && more) [src, fb] = [more, ''];
   else if (more) fb = [fb, more].filter(Boolean).join('|');
   if (!src) return cls ? `<div class="${cls}"></div>` : '';
@@ -319,6 +323,7 @@ function openDb(bytes) {
   const db = new SQL.Database(new Uint8Array(bytes));
   const ok = db.exec("SELECT value FROM meta WHERE key='prices_date'");
   if (!ok.length) throw new Error('No parece la base de datos de 9Bolsillos');
+  try { db.create_function('en9', id => isEn(id) ? 1 : 0); } catch (e) {}
   DB = db; PRICE_DATE = ok[0].values[0][0];
   HAS_HISTORY = db.exec("SELECT 1 FROM sqlite_master WHERE name='history'").length > 0;
   HAS_FOIL = db.exec("SELECT 1 FROM pragma_table_info('card_variants') WHERE name='foil'").length > 0;
@@ -358,7 +363,7 @@ document.addEventListener('visibilitychange', () => {
 });
 function realSheet(a, back) {
   document.querySelectorAll('.rsheet').forEach(x => x.remove());
-  const cur = (COL.real || {})[realKey(a.cm, a.rev)], lg = a.lang === 'JP' ? 'japonés' : 'español';
+  const cur = (COL.real || {})[realKey(a.cm, a.rev)], lg = a.lang === 'JP' ? 'japonés' : a.lang === 'EN' ? 'inglés' : 'español';
   const d = document.createElement('div'); d.className = 'rsheet';
   d.innerHTML = `<div class="rsbox" role="dialog" aria-label="Precio real"><b style="font-size:18px">${back ? '¿Cuál era la oferta más baja?' : 'Precio real'}</b>
     <span class="muted">En ${lg}${a.rev ? ', reverse holo' : ''}, la más barata que has visto en Cardmarket.</span>
@@ -666,7 +671,7 @@ function viewHome() {
   const top = owned.filter(o => o.v && o.p != null).map(o => Object.assign({}, o, { tv: cardValue(o.id, o.p), badge: copyBadge(o.id) })).sort((a, b) => b.tv - a.tv).slice(0, topN);
   const names = {};
   const nameIds = [...new Set(movers.map(m => m.id).concat(top.map(t => t.id)))];
-  if (nameIds.length) q(`SELECT c.card_id, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.image_base, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${nameIds.map(() => '?').join(',')})`, nameIds).forEach(r => names[r.card_id] = r);
+  if (nameIds.length) q(`SELECT c.card_id, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.image_base, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${nameIds.map(() => '?').join(',')})`, nameIds).forEach(r => names[r.card_id] = r);
 
   const alertsHit = alertStatus().filter(a => a.hit && !alertSeen(a)).length;   // las que ya has visto en Deseos no vuelven a avisar (salvo que bajen más)
   const periods = [[7, '1S'], [30, '1M'], [90, '3M'], [365, '1A'], [0, 'Todo']];
@@ -705,7 +710,7 @@ function viewHome() {
 }
 
 const LANGS = { es: 'Español / inglés', ja: 'Japonés', ko: 'Coreano', 'zh-tw': 'Chino (trad.)', 'zh-cn': 'Chino (simpl.)', id: 'Indonesio', th: 'Tailandés' };
-const NAME = 'COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local)';
+const NAME = 'COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local)';
 
 let setsFilter = 'es', setsQuery = '', moneyDraw = 0;
 const SETS_LANG = 'es', ILL_LANG = 'ja';
@@ -981,6 +986,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       return `<div class="tile ${has ? 'has' : 'miss'}${want ? ' want' : ''}${ext && !picked ? ' nopick' : ''}${key.startsWith('set:') && !isB(c) ? ' xr' : ''}" data-open="${esc(c.card_id)}" title="${pocket ? esc(pocket) : ''}${want ? (pocket ? ' · ' : '') + 'En tu lista de deseos' : ''}">
         <div class="img"><span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || (window.IMG_FB || {})[c.card_id] ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', '')}
           ${e.v && e.v.pattern ? `<span class="vtag">${esc(e.v.pattern)}</span>` : e.v && e.v.variant === 'reverse' ? '<span class="vtag">Reverse</span>' : e.k && e.v && e.v.stamp ? `<span class="vtag">${esc(e.v.stamp)}</span>` : ''}
+          ${isEn(c.card_id) && !(e.v && (e.v.pattern || e.v.variant === 'reverse' || (e.k && e.v.stamp))) ? '<span class="vtag">EN</span>' : ''}
           <button class="own" data-own="${i}" aria-label="${has ? 'Quitar de' : 'Añadir a'} mi colección: ${esc(c.name)} ${esc(vl)}">${has ? '✓' : '＋'}</button>${want ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : ''}${ext ? `<button class="pickb ${picked ? 'on' : ''}" data-pick="${esc(c.card_id)}" ${has || isWant(c.card_id) ? 'disabled' : ''} aria-pressed="${picked}" aria-label="${picked ? 'Quitar de' : 'Añadir a'} mi objetivo: ${esc(c.name)}">${picked ? '★' : '☆'}</button>` : ''}</div>
         <span class="num">${esc(opts.sub ? opts.sub(c) : c.local_id)}</span>
         <span class="nm">${esc(c.name)}</span>${vl ? `<span class="num" style="font-weight:600">${esc(vl)}</span>` : ''}<span class="pr">${eur(pr)}</span></div>`;
@@ -1614,7 +1620,7 @@ function trainerAfter(c) {
   loadTrainers().then(() => { const el = document.getElementById('tinfo'); if (!el) return; const h = trainerInfoHTML(c); if (h) { el.innerHTML = h; el.style.display = ''; } });
 }
 function viewCard(cardId) {
-  const c = q(`SELECT c.*, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, s.region, s.card_count, s.release_date set_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE card_id=?`, [cardId])[0];
+  const c = q(`SELECT c.*, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name, s.region, s.card_count, s.release_date set_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE card_id=?`, [cardId])[0];
   if (!c) { $view.innerHTML = '<p>Carta no encontrada.</p>'; return; }
   const vs = variantsOf([cardId])[cardId] || [];
   const e = COL.cards[cardId];
@@ -1630,19 +1636,21 @@ function viewCard(cardId) {
     const sl = COL.sell[cardId];
     const uv = uniqVariants(vs).filter(Boolean), ok = ownedKeys(cardId, vs);
     const [pc, pv] = e ? cardCost(cardId, p) : [0, 0], profit = pc ? pv - pc : null;
-    const defLang = c.region === 'asia' ? 'JP' : 'ES';
+    const en = isEn(cardId), canEn = c.region !== 'asia' && !!c.name_en;
+    const defLang = c.region === 'asia' ? 'JP' : en ? 'EN' : 'ES', lgCode = c.region === 'asia' ? 'JP' : en ? 'EN' : 'ES';
     const cps = e ? copiesOf(cardId).map(x => Object.assign({ lang: defLang, cond: 'NM' }, x, { lang: x.lang || defLang, cond: x.cond || 'NM' })) : [];
     const sel_ = (name, i, opts, val, extra = '') => `<select data-cp="${i}" data-k="${name}" ${extra}>${opts.map(o => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
     $view.innerHTML = `<div class="stack cardpage">
       <div class="grabber" aria-hidden="true"></div>
       <div class="row"><a href="#/set/${encodeURIComponent(c.set_id)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}${c.rarity && c.rarity !== 'None' ? ' · ' + esc(c.rarity) : ''}</span></div>
       <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoStyle(c, sel)}" data-box="${artBox(c.set_date)}" `)}
-        <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
+        <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${en && c.name_es && c.name_es !== c.name ? `<span class="muted">${esc(c.name_es)}</span>` : !en && c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
+        ${canEn ? `<div class="seg langseg" role="group" aria-label="Idioma de la carta"><button class="${en ? '' : 'on'}" data-clang="ES" aria-pressed="${!en}">🇪🇸 Español</button><button class="${en ? 'on' : ''}" data-clang="EN" aria-pressed="${en}">🇬🇧 Inglés</button></div>` : ''}
         <div class="big">${eur(p)}</div>${pcm == null ? (manualOf(cardId) != null
           ? `<span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
           : `<span class="muted">Cardmarket no tiene precio para esta carta.</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`) : ''}${pcm == null ? '' : (() => { const r = sel && realOf(sel.cm_product_id, hol); return realFresh(r)
           ? `<span class="realtag">✓ ${esc(realLabel(r))}${hol ? ' · reverse holo' : ''}</span>`
-          : `<span class="muted">${PRICE_LABEL()}${hol ? ' (reverse holo)' : ''}${PRICE_MODE === 'low' ? ' · cualquier idioma y estado' : ''}${r ? ` · tu precio real es antiguo (${ageTxt(realAge(r))})` : ''}</span>`; })()}
+          : `<span class="muted">${PRICE_LABEL()}${hol ? ' (reverse holo)' : ''}${PRICE_MODE === 'low' || en ? ' · cualquier idioma' + (PRICE_MODE === 'low' ? ' y estado' : '') : ''}${r ? ` · tu precio real es antiguo (${ageTxt(realAge(r))})` : ''}</span>`; })()}
         ${sel && sel.ambiguous ? '<span class="down" style="font-size:13px">Ojo: este precio podría corresponder a otra versión de la carta.</span>' : ''}
         ${sel ? `<div class="actions"><a class="btn cmbtn" id="cmgo" target="_blank" rel="noopener" href="${cmLink(sel, c)}">Ver en Cardmarket ${ico('external', 17)}</a>
           ${sel.cm_product_id ? `<button class="iconbtn lg" id="realset" aria-label="${realFresh(realOf(sel.cm_product_id, hol)) ? 'Cambiar' : 'Poner'} precio real">${ico('pencil', 20)}</button>` : ''}</div>` : ''}
@@ -1678,7 +1686,7 @@ function viewCard(cardId) {
       ${sel ? `<div class="card col" style="gap:12px"><b>Cardmarket${hol ? ' · reverse holo' : ''}</b><div class="kpis">
         <div><span>Mínimo</span><b>${eur(hol ? sel.low_holo : sel.low)}</b></div><div><span>Tendencia</span><b>${eur(hol ? sel.trend_holo : sel.trend)}</b></div>
         <div><span>Media 7 días</span><b>${eur(hol ? sel.avg7_holo : sel.avg7)}</b></div><div><span>Media 30 días</span><b>${eur(hol ? sel.avg30_holo : sel.avg30)}</b></div></div>
-        <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? 'japonés' : 'español'} y desde estado ${cmCond()}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
+        <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? 'japonés' : en ? 'inglés' : 'español'} y desde estado ${cmCond()}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
       ${uv.length > 1 ? `<div class="card col" style="gap:8px"><b>Versiones para el máster set</b>${uv.map((v, i) => { const hv = (COL.hide || {})[cardId + '|' + vkey(v)]; return `<div class="row" style="min-height:40px;${hv ? 'opacity:.45' : ''}"><label class="row" style="flex:1;cursor:pointer"><input type="checkbox" data-mv="${i}" ${ok.has(vkey(v)) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#3DDC97"><span style="flex:1">${esc(v ? vLabel(v) : 'Estándar')}${v && v.notEs ? ' <span class="muted">(no sale en español)</span>' : ''}${v && v.stamp ? ' <span class="muted">(promo con sello, fuera del máster set)</span>' : ''}</span><b>${eur(vPrice(v))}</b></label><button class="pill" style="font-size:12px;min-height:34px" data-hv="${i}">${hv ? 'Mostrar' : 'No existe'}</button></div>`; }).join('')}</div>` : ''}
       <button class="pill" id="hidecard" style="align-self:flex-start;font-size:13px">${(COL.hide || {})[cardId] ? 'Volver a mostrar esta carta en el set' : 'Esta carta no existe en español: ocultarla del set'}</button>
       ${e ? `<div class="card col" style="gap:12px"><b>${sl ? 'A la venta' : 'Vender'}</b>
@@ -1686,13 +1694,21 @@ function viewCard(cardId) {
         : `<span class="muted">Precio sugerido: ${eur(p)} (tendencia) · mínimo actual ${eur(hol ? sel && sel.low_holo : sel && sel.low)}</span><button class="btn sec" id="sell">Poner a la venta</button>`}</div>` : ''}
       </div></details>
     </div>`;
+    // Español / inglés: cambia nombre, imagen y enlace de Cardmarket de esta carta; tus copias sin idioma distinto pasan al elegido
+    $view.querySelectorAll('[data-clang]').forEach(b => b.onclick = () => {
+      const to = b.dataset.clang; if ((to === 'EN') === isEn(cardId)) return;
+      COL.cardLang ||= {}; if (to === 'EN') COL.cardLang[cardId] = 'EN'; else delete COL.cardLang[cardId];
+      const from = to === 'EN' ? 'ES' : 'EN', ent = COL.cards[cardId];
+      if (ent) { ent.copies = copiesOf(cardId).map(x => Object.assign({}, x, { lang: !x.lang || x.lang === from ? to : x.lang })); }
+      if (COL.sell[cardId] && COL.sell[cardId].lang === from) COL.sell[cardId].lang = to;
+      saveCol(); toast(to === 'EN' ? 'Esta carta la coleccionas en inglés' : 'Esta carta la coleccionas en español'); viewCard(cardId); });
     { const cmo = document.getElementById('cardmore'); if (cmo) cmo.ontoggle = () => lsSet('cardmore', cmo.open ? '1' : '0'); }
     $view.querySelectorAll('[data-mv]').forEach(x => x.onchange = () => { toggleVariant(cardId, c.set_id, uv[+x.dataset.mv], vs); viewCard(cardId); });
     $view.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { COL.hide ||= {}; const k = cardId + '|' + vkey(uv[+b.dataset.hv]); if (COL.hide[k]) delete COL.hide[k]; else COL.hide[k] = 1; saveCol(); viewCard(cardId); });
     const hc = document.getElementById('hidecard'); if (hc) hc.onclick = () => { COL.hide ||= {}; if (COL.hide[cardId]) delete COL.hide[cardId]; else COL.hide[cardId] = 1; saveCol(); toast(COL.hide[cardId] ? 'Oculta del set' : 'Visible de nuevo'); viewCard(cardId); };
     const ci = document.getElementById('cimg'); if (ci) ci.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { const u = await resizeImage(f); CUSTOM_IMG[cardId] = u; await idbPut('img:' + cardId, u); imgsDirty = true; saveCol(); toast('Imagen guardada'); draw(); } catch (e) { alert(e.message); } };
-    const rs = document.getElementById('realset'); if (rs) rs.onclick = () => askRealPrice(sel.cm_product_id, hol, c.region === 'asia' ? 'JP' : 'ES', draw);
-    const cg = document.getElementById('cmgo'); if (cg && sel && sel.cm_product_id) cg.addEventListener('click', () => armAskReal(sel.cm_product_id, hol, c.region === 'asia' ? 'JP' : 'ES'));
+    const rs = document.getElementById('realset'); if (rs) rs.onclick = () => askRealPrice(sel.cm_product_id, hol, lgCode, draw);
+    const cg = document.getElementById('cmgo'); if (cg && sel && sel.cm_product_id) cg.addEventListener('click', () => armAskReal(sel.cm_product_id, hol, lgCode));
     const cu = document.getElementById('curl'); if (cu) cu.onclick = async () => { const u = prompt('Pega el enlace de una imagen de la carta (https://…)'); if (!u || !/^https:\/\//.test(u.trim())) return; CUSTOM_IMG[cardId] = u.trim(); await idbPut('img:' + cardId, u.trim()); imgsDirty = true; saveCol(); draw(); };
     const cd = document.getElementById('cdel'); if (cd) cd.onclick = async () => { delete CUSTOM_IMG[cardId]; await idbDel('img:' + cardId); imgsDirty = true; saveCol(); draw(); };
     const vsel = document.getElementById('vsel'); if (vsel) vsel.onchange = () => { sel = vs[+vsel.value]; if (COL.cards[cardId]) { COL.cards[cardId].cm = sel.cm_product_id; COL.cards[cardId].variant = sel.variant; saveCol(); } draw(); };
@@ -1718,7 +1734,7 @@ function viewCard(cardId) {
     const del = document.getElementById('del'); if (del) del.onclick = () => { delete COL.cards[cardId]; saveCol(); viewCard(cardId); };
     const sa = document.getElementById('setal'); if (sa) sa.onclick = () => { const v = document.getElementById('tg').value, t = v === '' ? null : parseFloat(v); COL.alerts[sel.cm_product_id + '|' + (sel.variant || '')] = { card: cardId, cm: sel.cm_product_id, variant: sel.variant, target: t > 0 ? t : null, created: (al && al.created) || PRICE_DATE }; rareAdd(cardId); saveCol(); toast('Guardada en tu lista de deseos'); draw(); };
     const da = document.getElementById('delal'); if (da) da.onclick = () => { delete COL.alerts[sel.cm_product_id + '|' + (sel.variant || '')]; saveCol(); draw(); };
-    const se = document.getElementById('sell'); if (se) se.onclick = () => { COL.sell[cardId] = { qty: 1, price: p != null ? Math.round(p * 100) / 100 : null, cond: 'NM', lang: c.region === 'asia' ? 'JP' : 'ES', cm: sel ? sel.cm_product_id : null, variant: sel ? sel.variant : null }; saveCol(); toast('Añadida a tu lista de venta'); draw(); };
+    const se = document.getElementById('sell'); if (se) se.onclick = () => { COL.sell[cardId] = { qty: 1, price: p != null ? Math.round(p * 100) / 100 : null, cond: 'NM', lang: lgCode, cm: sel ? sel.cm_product_id : null, variant: sel ? sel.variant : null }; saveCol(); toast('Añadida a tu lista de venta'); draw(); };
     const us = document.getElementById('unsell'); if (us) us.onclick = () => { delete COL.sell[cardId]; saveCol(); draw(); };
   };
   draw();
@@ -2420,7 +2436,7 @@ function giftLists() {
 function giftView(o) {
   const items = [];
   const vm = variantsOf(o.c || []);
-  if ((o.c || []).length) q(`SELECT c.card_id, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.image_base, s.region, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${o.c.map(() => '?').join(',')})`, o.c)
+  if ((o.c || []).length) q(`SELECT c.card_id, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.image_base, s.region, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${o.c.map(() => '?').join(',')})`, o.c)
     .forEach(c => { const v = (vm[c.card_id] || []).slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0], p = v && vPrice(v); if (!p) return;
       items.push({ p, html: `<div class="thumb">${img(c.image_base, '', '', c.card_id)}</div><div class="col" style="flex:1;min-width:0;gap:2px"><b class="ell">${esc(c.name)}</b><span class="muted ell">Carta · ${esc(c.set_name)} · ${esc(c.local_id)}${c.region === 'asia' ? ' · japonesa' : ' · en español'}</span></div>`, u: cmLink(v, c), shop: 'Cardmarket' }); });
   const si = sealedPrices(o.s || []);
@@ -2895,7 +2911,7 @@ const SIM_BASE = new Set(['Common', 'Uncommon', 'Rare', 'Promo', 'None', null, '
 function simPools(setId) {
   const s = q(`SELECT set_id, lang, release_date, cm_expansion_id, COALESCE(name_es,name_en,name_ja,name_local) name FROM sets WHERE set_id=?`, [setId])[0];
   if (!s) return null;
-  const cards = q(`SELECT c.card_id, c.local_id, c.rarity, c.image_base, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name,
+  const cards = q(`SELECT c.card_id, c.local_id, c.rarity, c.image_base, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name,
     (c.name_es IS NULL AND ? = 'es' AND ? >= '2019') no_es FROM cards c WHERE c.set_id = ?`, [s.lang, s.release_date || '', setId]).filter(c => !hiddenCard(c));
   const vm = variantsOf(cards.map(c => c.card_id));
   cards.forEach(c => { const vs = vm[c.card_id] || [];
@@ -3612,7 +3628,7 @@ function viewSearch() {
     searchQ = inp.value.trim();
     if (searchQ.length < 2) { document.getElementById('res').innerHTML = searchHome(); wireSearchHome(); return; }
     saveRecent(searchQ);
-    const SEL = `SELECT c.card_id, COALESCE(c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.rarity, c.image_base, s.region, s.release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
+    const SEL = `SELECT c.card_id, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name, c.local_id, c.rarity, c.image_base, s.region, s.release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
       FROM cards c JOIN sets s USING(set_id)`;
     // Siglas del set: "CRI", "CRI 57", "CRI057", "57 CRI", "pikachu CRI"
     let setHits = [], rows = null;
