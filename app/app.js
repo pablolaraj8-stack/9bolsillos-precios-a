@@ -806,7 +806,8 @@ function viewSets() {
       document.querySelectorAll('[data-sm]').forEach(el => { const m = M[el.dataset.sm]; if (!m || !m.total) { el.textContent = ''; return; }
         el.innerHTML = m.have ? `Llevas <b>${eur(m.have)}</b> de ${eur(m.total)} · faltan <b>${eur(m.total - m.have)}</b>` : `Coleccionarlo entero: <b>${eur(m.total)}</b>`; }); }, 30);
   };
-  $view.innerHTML = `<div class="stack"><div class="between"><h1>Colección</h1><a class="pill" style="display:flex;align-items:center" href="#/illustrators">Ilustradores →</a></div>
+  $view.innerHTML = `<div class="stack"><div class="between"><h1>Colección</h1></div>
+    <div class="collinks"><a class="pill" href="#/pokedex">${ico('dex', 17)}Pokédex</a><a class="pill" href="#/pokemon">${ico('star', 17)}Pokémon</a><a class="pill" href="#/illustrators">${ico('brush', 17)}Ilustradores</a></div>
     <input type="search" id="sq" placeholder="Buscar set…" value="${esc(setsQuery)}">
     ${setsPills()}
     <div class="list" id="setlist"></div></div>`;
@@ -824,9 +825,10 @@ function rareAdd(cardId, setId) { if (!setId) setId = (q('SELECT set_id FROM car
   if (!L.length) q('SELECT card_id, set_id, local_id FROM cards WHERE set_id=? ORDER BY CAST(local_id AS INTEGER), local_id', [setId]).forEach(c => { if (c.card_id !== cardId && !isBaseCard(c) && isPick(c.card_id)) L.push(c.card_id); });
   if (!L.includes(cardId)) L.push(cardId); }
 function rareDrop(cardId, setId) { if (COL.cards[cardId] || isPick(cardId)) return; const L = (COL.rareOrder || {})[setId]; if (L) { const i = L.indexOf(cardId); if (i >= 0) L.splice(i, 1); } }
-const SORT = { set: 'num', ill: 'old' };
+const SORT = { set: 'num', ill: 'old', dex: 'old' };
 const SORTS = { set: [['num', 'Número'], ['price_desc', 'Precio: mayor primero'], ['price_asc', 'Precio: menor primero'], ['name', 'Nombre']],
   ill: [['old', 'Lanzamiento: antiguas primero'], ['new', 'Lanzamiento: recientes primero'], ['price_desc', 'Precio: mayor primero'], ['price_asc', 'Precio: menor primero'], ['name', 'Nombre']] };
+SORTS.dex = SORTS.ill;
 const albumPage = {}, albumAnim = {};
 // Pasar páginas del álbum deslizando el dedo: a la izquierda avanza y a la derecha vuelve, como una carpeta.
 // Las flechas del teclado también pasan página en el ordenador.
@@ -987,7 +989,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
         <div class="img"><span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || (window.IMG_FB || {})[c.card_id] ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', '')}
           ${e.v && e.v.pattern ? `<span class="vtag">${esc(e.v.pattern)}</span>` : e.v && e.v.variant === 'reverse' ? '<span class="vtag">Reverse</span>' : e.k && e.v && e.v.stamp ? `<span class="vtag">${esc(e.v.stamp)}</span>` : ''}
           ${isEn(c.card_id) && !(e.v && (e.v.pattern || e.v.variant === 'reverse' || (e.k && e.v.stamp))) ? '<span class="vtag">EN</span>' : ''}
-          <button class="own" data-own="${i}" aria-label="${has ? 'Quitar de' : 'Añadir a'} mi colección: ${esc(c.name)} ${esc(vl)}">${has ? '✓' : '＋'}</button>${want ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : ''}${ext ? `<button class="pickb ${picked ? 'on' : ''}" data-pick="${esc(c.card_id)}" ${has || isWant(c.card_id) ? 'disabled' : ''} aria-pressed="${picked}" aria-label="${picked ? 'Quitar de' : 'Añadir a'} mi objetivo: ${esc(c.name)}">${picked ? '★' : '☆'}</button>` : ''}</div>
+          <button class="own" data-own="${i}" aria-label="${has ? 'Quitar de' : 'Añadir a'} mi colección: ${esc(c.name)} ${esc(vl)}">${has ? '✓' : '＋'}</button>${want ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : ''}${ext ? `<button class="pickb ${picked ? 'on' : ''}" data-pick="${esc(c.card_id)}" ${has || isWant(c.card_id) ? 'disabled' : ''} aria-pressed="${picked}" aria-label="${picked ? 'Quitar de' : 'Añadir a'} mi objetivo: ${esc(c.name)}">${picked ? '★' : '☆'}</button>` : ''}${opts.fav ? `<button class="pickb ${opts.fav.is(c.card_id) ? 'on' : ''}" data-fav="${esc(c.card_id)}" aria-pressed="${opts.fav.is(c.card_id)}" aria-label="${opts.fav.is(c.card_id) ? 'Quitar de' : 'Poner en'} mi Pokédex: ${esc(c.name)}, ${esc(c.set_name)} ${esc(c.local_id)}">${opts.fav.is(c.card_id) ? '★' : '☆'}</button>` : ''}</div>
         <span class="num">${esc(opts.sub ? opts.sub(c) : c.local_id)}</span>
         <span class="nm">${esc(c.name)}</span>${vl ? `<span class="num" style="font-weight:600">${esc(vl)}</span>` : ''}<span class="pr">${eur(pr)}</span></div>`;
     };
@@ -1033,6 +1035,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       draw();
       if (!was && owns(e)) { const t = el.querySelector(`[data-own="${b.dataset.own}"]`); const tl = t && t.closest('.tile'); if (tl) { tl.classList.add('gotfx'); setTimeout(() => tl.classList.remove('gotfx'), 1300); } }
     });
+    el.querySelectorAll('[data-fav]').forEach(b => b.onclick = ev => { ev.stopPropagation(); opts.fav.toggle(b.dataset.fav); draw(); });
     el.querySelectorAll('[data-pick]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const id = b.dataset.pick; COL.picks ||= {};
       const sid = key.slice(4);
       if (COL.picks[id]) { delete COL.picks[id]; rareDrop(id, sid); } else { COL.picks[id] = 1; rareAdd(id, sid); } saveCol(); draw(); });
@@ -1044,7 +1047,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
 const seg = (attr, opts, cur) => `<div class="seg" role="group">${opts.map(([k, l]) => `<button class="${String(cur) === String(k) ? 'on' : ''}" data-${attr}="${k}" aria-pressed="${String(cur) === String(k)}">${l}</button>`).join('')}</div>`;
 function browserControls(kind = 'set', extra = '') {
   return `<div class="toolbar">
-    <div class="tbrow">${kind === 'none' ? '' : seg('ms', [[false, 'Base'], [true, 'Máster']], MASTER)}${seg('bm', [['grid', 'Cuadrícula'], ['album', 'Álbum']], browseMode)}</div>
+    <div class="tbrow">${kind === 'none' || kind === 'dex' ? '' : seg('ms', [[false, 'Base'], [true, 'Máster']], MASTER)}${seg('bm', [['grid', 'Cuadrícula'], ['album', 'Álbum']], browseMode)}</div>
     <div class="tbrow">${browseMode === 'grid' ? seg('sf', [['all', 'Todas'], ['have', 'Tengo'], ['miss', 'Faltan']], browseFilter) : '<span></span>'}
       ${kind === 'none' ? '' : `<label class="sortsel"><span class="sr">Ordenar</span><select data-sort="${kind}" aria-label="Ordenar">${SORTS[kind].map(([k, l]) => `<option value="${k}" ${SORT[kind] === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}${extra}</div></div>`;
 }
@@ -1525,7 +1528,8 @@ const SPR = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/po
 // Sprite animado (Showdown); si no hay, el animado de Negro/Blanco y si no, el dibujo de HOME
 const spriteList = (id, shiny) => { const sh = shiny ? 'shiny/' : ''; return [`${SPR}other/showdown/${sh}${id}.gif`, `${SPR}versions/generation-v/black-white/animated/${sh}${id}.gif`, `${SPR}other/home/${sh}${id}.png`]; };
 const spriteTag = (id, shiny, cls, alt) => { const l = spriteList(id, shiny); return `<img class="${cls}" alt="${esc(alt)}" src="${l[0]}" data-fb="${l.slice(1).join(' ')}" onerror="const f=(this.dataset.fb||'').split(' ').filter(Boolean);if(f.length){this.dataset.fb=f.slice(1).join(' ');this.src=f[0]}else this.remove()">`; };
-function dexName(id, en) {   // en España los nombres de los Pokémon son los ingleses: se busca la forma bonita en la base de datos
+function dexName(id, en) {   // nombre oficial en España (pokedex.js); si faltara, la forma bonita de la base de datos
+  const of = (window.DEX_ES || [])[id - 1]; if (of) return of;
   if (!en) en = (POKE[id] && POKE[id].en) || '';
   const norm = t => (t || '').toLowerCase().replace(/[.'’]/g, '').replace(/[\s_]+/g, '-').replace(/♀/g, '-f').replace(/♂/g, '-m').replace(/--+/g, '-');
   const names = q(`SELECT name_en, count(*) n FROM cards WHERE dex_id = ? AND name_en IS NOT NULL GROUP BY name_en ORDER BY n DESC`, [id]).map(r => r.name_en);
@@ -1554,18 +1558,160 @@ function pokeInfoHTML(dex, name) {
 function wirePoke(dex, name) {
   const b = document.getElementById('shiny'); if (b) b.onclick = () => { SHINY = !SHINY; const el = document.getElementById('pinfo'); if (el) { el.innerHTML = pokeInfoHTML(dex, name); wirePoke(dex, name); } };
 }
-// Todas las cartas de un Pokémon (desde la cadena evolutiva)
-let dexLang = 'es';
+/* ---------- Pokémon: Pokédex con tu carta favorita de cada uno y colecciones por Pokémon ----------
+   COL.dexPick[nº] = card_id → la carta que has elegido para ese hueco de la Pokédex (la tengas o no)
+   COL.pokes[nº] = { since, lang } → Pokémon que sigues como colección */
+const DEX_N = 1025;
+const GENS = [[1, 151, 'Kanto'], [152, 251, 'Johto'], [252, 386, 'Hoenn'], [387, 493, 'Sinnoh'], [494, 649, 'Teselia'], [650, 721, 'Kalos'], [722, 809, 'Alola'], [810, 905, 'Galar'], [906, 1025, 'Paldea']];
+const dexNo = id => String(id).padStart(4, '0');
+const dexPickOf = id => (COL.dexPick || {})[id] || null;
+const dexEn = id => (window.DEX_EN || {})[id] || (window.DEX_ES || [])[id - 1] || '';
+const dexPng = id => `${SPR}${id}.png`;
+const plain = t => (t || '').replace(/’/g, "'").normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function dexSearch(txt) {   // por nombre (español o inglés) o por número
+  const t = plain(txt).trim(); if (!t) return [];
+  if (/^#?\d+$/.test(t)) { const n = +t.replace('#', ''); return n >= 1 && n <= DEX_N ? [n] : []; }
+  const out = []; for (let i = 1; i <= DEX_N; i++) if (plain(dexName(i, '')).includes(t) || plain(dexEn(i)).includes(t)) out.push(i);
+  return out.sort((a, b) => plain(dexName(b, '')).startsWith(t) - plain(dexName(a, '')).startsWith(t) || a - b);
+}
+// La base solo guarda un Pokémon por carta. Las de varios (Reshiram y Charizard GX) y las que no traen número
+// (Unown A, Kyurem Blanco…) se reparten por su nombre en inglés.
+let DEX_X = null;
+function dexExtra() {
+  if (DEX_X && DEX_X.db === DB) return DEX_X;
+  const by = {}, of = {}, names = [];
+  for (let i = 1; i <= DEX_N; i++) { const n = dexEn(i); if (n) names.push([i, new RegExp('(^|[^\\p{L}\\p{N}])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\p{L}\\p{N}])', 'u')]); }
+  q(`SELECT card_id, name_en, dex_id FROM cards WHERE kind = 'Pokemon' AND name_en IS NOT NULL AND (dex_id IS NULL OR name_en LIKE '%&%')`).forEach(c =>
+    names.forEach(([i, re]) => { if (i !== c.dex_id && re.test(c.name_en)) { (by[i] ||= []).push(c.card_id); (of[c.card_id] ||= []).push(i); } }));
+  return (DEX_X = { db: DB, by, of });
+}
+const dexesOf = c => c.kind && c.kind !== 'Pokemon' ? [] : [...new Set([c.dex_id].concat(dexExtra().of[c.card_id] || []).filter(Boolean))];
+function dexToggle(id, cardId) {
+  COL.dexPick ||= {}; const old = COL.dexPick[id], nm = dexName(id, '');
+  if (old === cardId) delete COL.dexPick[id]; else COL.dexPick[id] = cardId;
+  saveCol(); toast(old === cardId ? `Quitada de tu Pokédex` : old ? `★ Nueva carta de ${nm} en tu Pokédex` : `★ ${nm} ya está en tu Pokédex`);
+}
+const chunked = (ids, fn) => { for (let i = 0; i < ids.length; i += 400) fn(ids.slice(i, i + 400)); };
+function ownedByDex() {   // nº de Pokédex → tus cartas de ese Pokémon
+  const by = {}, X = dexExtra();
+  chunked(Object.keys(COL.cards), ch => q(`SELECT card_id, dex_id, kind FROM cards WHERE card_id IN (${ch.map(() => '?').join(',')})`, ch).forEach(c => dexesOf(c).forEach(d => (by[d] ||= []).push(c.card_id))));
+  return by;
+}
+
+let dexGen = Math.max(0, Math.min(GENS.length, parseInt(lsGet0('9b.dexgen', '1'), 10) || 0)), dexF = 'all', dexMode = 'grid', dexQ = '', DEX_BACK = 0;
+function lsGet0(k, d) { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }
+const pokeTabs = cur => `<div class="seg numtabs" role="tablist">${[['#/pokedex', 'Pokédex'], ['#/pokemon', 'Por Pokémon']].map(([h, l]) => `<a role="tab" aria-selected="${h === cur}" class="${h === cur ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div>`;
+const backSets = `<a href="#/sets" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a>`;
+
+function viewPokedex() {
+  const own = ownedByDex(), info = {}, ids = [...new Set(Object.values(COL.dexPick || {}))];
+  chunked(ids, ch => q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.image_base, s.lang, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${ch.map(() => '?').join(',')})`, ch).forEach(c => info[c.card_id] = c));
+  const vm = variantsOf(ids), price = c => COL.cards[c.card_id] ? ownPrice(c.card_id, vm[c.card_id]) : cheapest(baseVs(vm[c.card_id]), c.card_id);
+  const cardOf = d => info[dexPickOf(d)] || null, has = d => { const c = cardOf(d); return !!(c && COL.cards[c.card_id]); };
+  const range = g => g ? GENS[g - 1] : [1, DEX_N, 'Todas'];
+  $view.innerHTML = `<div class="stack"><div class="row">${backSets}<h1 style="flex:1">Pokédex</h1></div>${pokeTabs('#/pokedex')}
+    <div class="card col" style="gap:8px" id="dhead"></div>
+    <input type="search" id="dq" placeholder="Buscar por nombre o número…" value="${esc(dexQ)}" autocomplete="off">
+    <div class="pills onerow" id="dgens">${[0].concat(GENS.map((x, i) => i + 1)).map(g => `<button class="pill ${g === dexGen ? 'on' : ''}" data-g="${g}" aria-pressed="${g === dexGen}">${g ? g + '. ' : ''}${range(g)[2]}</button>`).join('')}</div>
+    <div class="toolbar"><div class="tbrow">${seg('dm', [['grid', 'Cuadrícula'], ['album', 'Álbum']], dexMode)}</div>
+      <div class="tbrow">${seg('df', [['all', 'Todas'], ['have', 'Tengo'], ['miss', 'Faltan'], ['none', 'Sin elegir']], dexF)}</div></div>
+    <div id="dgrid"></div></div>`;
+  const el = document.getElementById('dgrid');
+  const tile = (d, i, pocket) => {
+    const c = cardOf(d), h = has(d), n = (own[d] || []).length, nm = dexName(d, '');
+    return `<a class="tile ${c ? (h ? 'has' : 'miss') : 'dexe'}" href="#/dex/${d}" data-d="${d}" ${pocket ? `title="${esc(pocket)}"` : ''}>
+      <div class="img">${c ? `<span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || (window.IMG_FB || {})[c.card_id] ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', c.name)}${h ? '<span class="own" aria-label="La tienes">✓</span>' : ''}`
+        : `<img loading="lazy" alt="" src="${dexPng(d)}" onerror="this.remove()">${n ? `<span class="dexn">tienes ${n}</span>` : ''}`}</div>
+      <span class="num">Nº ${dexNo(d)}</span><span class="nm">${esc(nm)}</span><span class="pr">${c ? eur(price(c)) : 'Elegir carta'}</span></a>`;
+  };
+  const draw = () => {
+    const [a, b, reg] = range(dexGen), all = Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    const pk = all.filter(cardOf), hv = pk.filter(has), sum = l => l.reduce((t, d) => t + (price(cardOf(d)) || 0), 0), pc = hv.length / all.length * 100;
+    const fill = all.filter(d => !dexPickOf(d) && (own[d] || []).length);
+    document.getElementById('dhead').innerHTML = `<div class="between"><b>${dexGen ? reg : 'Nacional'}: tienes ${hv.length} de ${all.length}</b><b class="up" style="font-size:22px;white-space:nowrap">${Math.floor(pc)} %</b></div>
+      <div class="bar"><div style="width:${pc}%"></div></div>
+      <div class="between muted" style="flex-wrap:wrap"><span>Elegidas <b style="color:var(--tx)">${pk.length}</b> · las que tienes valen <b style="color:var(--tx)">${eur(sum(hv))}</b></span>${pk.length > hv.length ? `<span>Te faltan <b style="color:var(--tx)">${pk.length - hv.length}</b> de las elegidas · ${eur(sum(pk.filter(d => !has(d))))}</span>` : ''}</div>
+      ${fill.length ? `<button class="pill" id="dfill" style="align-self:flex-start;font-size:13px">Rellenar ${fill.length} con cartas que ya tengo</button>` : ''}`;
+    const fb = document.getElementById('dfill'); if (fb) fb.onclick = () => {
+      if (!confirm(`Pondré tu carta más cara en ${fill.length === 1 ? 'el Pokémon' : `los ${fill.length} Pokémon`} sin elegir de los que ya tienes alguna. Luego puedes cambiarlas una a una.`)) return;
+      const vo = variantsOf([...new Set(fill.flatMap(d => own[d]))]); COL.dexPick ||= {};
+      fill.forEach(d => { COL.dexPick[d] = own[d].slice().sort((x, y) => (ownPrice(y, vo[y]) || 0) - (ownPrice(x, vo[x]) || 0))[0]; });
+      saveCol(); viewPokedex(); toastUndo(`${fill.length} ${fill.length === 1 ? 'carta puesta' : 'cartas puestas'}`, () => { fill.forEach(d => delete COL.dexPick[d]); saveCol(); if (location.hash === '#/pokedex') viewPokedex(); }); };
+    const ok = d => dexF === 'all' || (dexF === 'have' ? has(d) : dexF === 'miss' ? cardOf(d) && !has(d) : !cardOf(d));
+    const E = (dexQ.trim() ? dexSearch(dexQ) : all).filter(ok);
+    document.getElementById('dgens').style.display = dexQ.trim() ? 'none' : '';
+    if (dexMode === 'album' && E.length) renderBinder({ akey: `dex:${dexQ ? 'q' : dexGen}:${dexF}`, E, tile, el, draw });
+    else el.innerHTML = E.length ? `<div class="grid">${E.map(d => tile(d)).join('')}</div>` : `<p class="muted">${dexQ.trim() ? 'Ningún Pokémon coincide.' : 'Nada con este filtro.'}</p>`;
+    el.querySelectorAll('[data-d]').forEach(t => t.addEventListener('click', () => { DEX_BACK = +t.dataset.d; }));
+  };
+  document.getElementById('dq').oninput = e => { dexQ = e.target.value; draw(); };
+  $view.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { dexGen = +b.dataset.g; lsSet('9b.dexgen', dexGen); $view.querySelectorAll('[data-g]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); draw(); });
+  $view.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { dexMode = b.dataset.dm; viewPokedex(); });
+  $view.querySelectorAll('[data-df]').forEach(b => b.onclick = () => { dexF = b.dataset.df; viewPokedex(); });
+  draw();
+  const on = $view.querySelector('#dgens .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - 60;
+  // Al volver de un Pokémon, la Pokédex se queda donde estabas
+  if (DEX_BACK) { const t = el.querySelector(`[data-d="${DEX_BACK}"]`); DEX_BACK = 0; if (t) t.scrollIntoView({ block: 'center' }); }
+}
+
+let pokeQ = '';
+function viewPokemon() {
+  const fav = Object.keys(COL.pokes || {}).map(Number), tot = {};
+  fav.forEach(d => { const r = dexCards(d, (COL.pokes[d] || {}).lang || 'es'); tot[d] = [r.filter(c => COL.cards[c.card_id]).length, r.length]; });
+  const own = ownedByDex();
+  const item = d => { const t = tot[d], n = (own[d] || []).length; return `<a class="item" href="#/dex/${d}"><img class="pokeimg" loading="lazy" alt="" src="${dexPng(d)}" onerror="this.style.visibility='hidden'"><div class="col" style="flex:1;min-width:0"><b>${esc(dexName(d, ''))} ${t ? '<span class="up">★</span>' : ''}</b><span class="muted">Nº ${dexNo(d)}${t ? ' · ' + ((COL.pokes[d] || {}).lang === 'ja' ? 'Japonés' : (COL.pokes[d] || {}).lang === 'all' ? 'Todas' : 'Español') : n ? ` · tienes ${n}` : ''}</span>
+    ${t && t[0] ? `<div class="bar thin" style="margin-top:4px"><div style="width:${t[0] / t[1] * 100}%"></div></div>` : ''}</div>${t ? `<span class="cnt ${t[0] ? 'has' : ''}">${t[0]}/${t[1]}</span>` : ''}</a>`; };
+  $view.innerHTML = `<div class="stack"><div class="row">${backSets}<h1 style="flex:1">Por Pokémon</h1></div>${pokeTabs('#/pokemon')}
+    ${fav.length ? `<div class="col"><h2>Mis colecciones</h2><div class="list">${fav.map(item).join('')}</div></div>` : '<div class="card muted">Entra en un Pokémon y pulsa «Seguir» para coleccionar todas sus cartas.</div>'}
+    <input type="search" id="pq" placeholder="Buscar Pokémon…" value="${esc(pokeQ)}" autocomplete="off"><div class="list" id="plist"></div></div>`;
+  const draw = () => {
+    // Sin buscar nada: los Pokémon de los que más cartas tienes
+    const l = pokeQ.trim() ? dexSearch(pokeQ).slice(0, 60) : Object.keys(own).map(Number).filter(d => !tot[d]).sort((a, b) => own[b].length - own[a].length).slice(0, 20);
+    document.getElementById('plist').innerHTML = (pokeQ.trim() || !l.length ? '' : '<h2 style="margin-bottom:4px">Los que más tienes</h2>') + l.map(item).join('') || (pokeQ.trim() ? '<p class="muted">Ningún Pokémon coincide.</p>' : '');
+  };
+  document.getElementById('pq').oninput = e => { pokeQ = e.target.value; draw(); };
+  draw();
+}
+
+// Todas las cartas de un Pokémon: se coleccionan como un set y aquí se elige la de la Pokédex
+let dexLang = 'es', dexLangFor = 0;
+const dexLangCond = l => l === 'all' ? "s.lang IN ('es','ja')" : l === 'ja' ? "s.lang='ja'" : "s.lang='es'";
+function dexCards(id, lang) {
+  const x = dexExtra().by[id] || [];
+  return q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, s.release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
+    FROM cards c JOIN sets s USING(set_id) WHERE (c.dex_id = ? ${x.length ? `OR c.card_id IN (${x.map(() => '?').join(',')})` : ''}) AND ${dexLangCond(lang)}`, [id, ...x]).filter(c => !hiddenCard(c));
+}
 function viewDex(id) {
-  const nm = dexName(id, ''), rows = q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.image_base, s.lang, s.release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name, c.illustrator
-    FROM cards c JOIN sets s USING(set_id) WHERE c.dex_id = ? AND s.lang = ? ORDER BY s.release_date, CAST(c.local_id AS INTEGER)`, [id, dexLang]);
-  const vm = variantsOf(rows.map(r => r.card_id)), have = rows.filter(r => COL.cards[r.card_id]).length;
-  LIST_CTX = rows.map(r => '#/card/' + encodeURIComponent(r.card_id));
-  $view.innerHTML = `<div class="stack"><div class="row"><a href="javascript:history.back()" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a>
-      <div style="width:64px;height:64px;display:flex;align-items:center;justify-content:center">${spriteTag(id, false, 'anim', nm)}</div><div class="col" style="flex:1"><h1>${esc(nm || 'Nº ' + id)}</h1><span class="muted">Nº ${String(id).padStart(4, '0')} · tienes ${have} de ${rows.length} cartas</span></div></div>
-    <div class="tbrow">${seg('dl', [['es', 'Español'], ['ja', 'Japonés']], dexLang)}<span></span></div>
-    <div class="list">${rows.map(r => `<a class="item" href="#/card/${encodeURIComponent(r.card_id)}">${img(r.image_base, 'thumb', '', r.card_id)}<div class="col" style="flex:1;min-width:0"><b>${esc(r.name)} ${COL.cards[r.card_id] ? '<span class="up">✓</span>' : ''}</b><span class="muted">${esc(r.set_name)} · ${esc(r.local_id)} · ${esc((r.release_date || '').slice(0, 4))}${r.illustrator ? ' · ' + esc(r.illustrator) : ''}</span></div><b>${eur(cheapest(vm[r.card_id], r.card_id))}</b></a>`).join('') || '<p class="muted">No hay cartas de este Pokémon en este idioma.</p>'}</div></div>`;
-  $view.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { dexLang = b.dataset.dl; viewDex(id); });
+  if (!(id >= 1 && id <= DEX_N)) { $view.innerHTML = '<p>Pokémon no encontrado.</p>'; return; }
+  const fav = (COL.pokes || {})[id];
+  if (dexLangFor !== id) { dexLangFor = id; if (fav && fav.lang) dexLang = fav.lang; }
+  MASTER = false;   // aquí cada carta cuenta una vez
+  const nm = dexName(id, ''), cards = dexCards(id, dexLang), vmap = variantsOf(cards.map(c => c.card_id));
+  if (DEX_BACK) DEX_BACK = id;
+  $view.innerHTML = `<div class="stack"><div class="row"><a href="${history.length > 1 ? 'javascript:history.back()' : '#/pokedex'}" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a>
+      <div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;flex:none">${spriteTag(id, false, 'anim', nm).replace('class="anim"', 'class="anim" style="max-width:56px;max-height:56px"')}</div><div class="col" style="flex:1;min-width:0"><h1 class="ell">${esc(nm)}</h1><span class="muted">Nº ${dexNo(id)} · ${cards.length} ${cards.length === 1 ? 'carta' : 'cartas'}</span></div>
+      <button class="pill ${fav ? 'on' : ''}" id="fav" aria-pressed="${!!fav}">${fav ? '★ Siguiendo' : '☆ Seguir'}</button></div>
+    <div class="card dexslot" id="dslot"></div>
+    <div class="card col" style="gap:8px" id="ihead"></div>
+    <div class="tbrow">${seg('dl', [['es', 'Español'], ['ja', 'Japonés'], ['all', 'Todas']], dexLang)}<span></span></div>
+    ${browserControls('dex')}
+    <div id="grid"></div>
+    <div class="cardnav">${id > 1 ? `<a class="pill navb" href="#/dex/${id - 1}" data-dn>${ico('chev', 16, 'flip')}${esc(dexName(id - 1, ''))}</a>` : '<span></span>'}${id < DEX_N ? `<a class="pill navb" href="#/dex/${id + 1}" data-dn>${esc(dexName(id + 1, ''))}${ico('chev', 16)}</a>` : '<span></span>'}</div></div>`;
+  const slot = () => {
+    const pid = dexPickOf(id), c = pid && q(`SELECT c.card_id, c.local_id, ${NAME} name, c.image_base, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id=?`, [pid])[0];
+    const el = document.getElementById('dslot'), p = c && (COL.cards[pid] ? ownPrice(pid, variantsOf([pid])[pid]) : cheapest(baseVs(variantsOf([pid])[pid]), pid));
+    el.innerHTML = c ? `<a href="#/card/${encodeURIComponent(pid)}">${cardImg(c, 'low', 'thumb', c.name)}</a><div class="col" style="flex:1;min-width:0"><b>★ Tu carta en la Pokédex</b><span class="muted ell">${esc(c.name)} · ${esc(c.set_name)} · ${esc(c.local_id)}</span><span class="muted">${COL.cards[pid] ? '✓ La tienes' : 'Te falta'} · ${eur(p)}</span></div><button class="pill" id="dunpick">Quitar</button>`
+      : `<span class="slot0" aria-hidden="true">☆</span><div class="col" style="flex:1"><b>Elige tu carta para la Pokédex</b><span class="muted">Toca ☆ en la que más te guste, la tengas o no.</span></div>`;
+    const u = document.getElementById('dunpick'); if (u) u.onclick = () => { dexToggle(id, pid); slot(); draw(); };
+  };
+  document.getElementById('fav').onclick = () => { COL.pokes ||= {}; if (COL.pokes[id]) delete COL.pokes[id]; else COL.pokes[id] = { since: PRICE_DATE, lang: dexLang }; saveCol(); viewDex(id); };
+  $view.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { dexLang = b.dataset.dl; if ((COL.pokes || {})[id]) { COL.pokes[id].lang = dexLang; saveCol(); } viewDex(id); });
+  // Anterior / siguiente sin llenar el historial: «←» vuelve a la Pokédex
+  $view.querySelectorAll('[data-dn]').forEach(a => a.onclick = ev => { ev.preventDefault(); location.replace(a.getAttribute('href')); });
+  wireControls(() => viewDex(id));
+  const draw = cardBrowser(`dex:${id}:${dexLang}`, cards, vmap, document.getElementById('grid'), document.getElementById('ihead'),
+    { kind: 'dex', sub: c => `${c.set_name} · ${c.local_id}${dexLang === 'all' && c.lang === 'ja' ? ' · JP' : ''}`, fav: { is: cid => dexPickOf(id) === cid, toggle: cid => { dexToggle(id, cid); slot(); } } });
+  slot(); draw();
 }
 
 /* ---------- gestos en la ficha de una carta: deslizar hacia abajo para volver, a los lados para cambiar de carta ---------- */
@@ -1627,6 +1773,7 @@ function viewCard(cardId) {
   const order = q(`SELECT card_id FROM cards WHERE set_id=? ORDER BY CAST(local_id AS INTEGER), local_id`, [c.set_id]).map(r => r.card_id);
   const idx = order.indexOf(cardId), nav = cardNav(location.hash, order, c.set_id);
   const bidx = setBinderIds(c.set_id).indexOf(cardId);
+  const dexIds = dexesOf(c);
   const albumPos = bidx >= 0 ? `📒 En tu archivador: ${spotTxt(binderSpot('set:' + c.set_id, bidx))}` : '';
   let sel = ownedVariant(cardId, vs) || vs.slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0] || null;
   const draw = () => {
@@ -1656,7 +1803,7 @@ function viewCard(cardId) {
           <button class="iconbtn lg ${al ? 'wishon' : ''}" id="wishtg" aria-pressed="${!!al}" aria-label="${al ? 'Quitar de' : 'Añadir a'} tu lista de deseos">${ico('heart', 22)}</button></div>
           ${sel.cm_product_id ? `<button class="linkbtn" id="realset" style="display:flex;align-items:center;gap:6px;font-size:13px">${ico('pencil', 14)} ${realFresh(realOf(sel.cm_product_id, hol)) ? 'Cambiar' : 'Poner'} precio real</button>` : ''}` : ''}
         ${vs.length > 1 ? `<label class="f" style="width:100%;max-width:340px;text-align:left">Versión<select id="vsel">${vs.map((v, i) => `<option value="${i}" ${v === sel ? 'selected' : ''}>${esc(vLabel(v))} — ${eur(vPrice(v))}</option>`).join('')}</select></label>` : `<span class="muted">${sel ? esc(vLabel(sel)) : 'Sin precio en Cardmarket'}</span>`}
-        <div class="metarow">${c.illustrator ? `<a class="meta" href="#/illustrator/${encodeURIComponent(c.illustrator)}">${ico('brush', 16)}${esc(c.illustrator)}</a>` : ''}${albumPos ? `<span class="meta">${ico('binder', 16)}${albumPos.replace(/^📒 En tu archivador: /, '')}</span>` : ''}</div>
+        <div class="metarow">${c.illustrator ? `<a class="meta" href="#/illustrator/${encodeURIComponent(c.illustrator)}">${ico('brush', 16)}${esc(c.illustrator)}</a>` : ''}${albumPos ? `<span class="meta">${ico('binder', 16)}${albumPos.replace(/^📒 En tu archivador: /, '')}</span>` : ''}${dexIds.map(d => { const on = dexPickOf(d) === cardId, nm = dexName(d, ''); return `<a class="meta" href="#/dex/${d}">${ico('dex', 16)}${esc(nm)}</a><button class="meta dexb ${on ? 'on' : ''}" data-dexpick="${d}" aria-pressed="${on}">${on ? '★ En tu Pokédex' : '☆ Poner en mi Pokédex'}${dexIds.length > 1 ? ' · ' + esc(nm) : ''}</button>`; }).join('')}</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:center"><label class="pill" style="display:flex;align-items:center;cursor:pointer;font-size:13px">${CUSTOM_IMG[cardId] ? 'Cambiar foto' : 'Poner mi foto'}<input type="file" id="cimg" accept="image/*" hidden></label>
           <button class="pill" id="curl" style="font-size:13px">Enlace</button>${CUSTOM_IMG[cardId] ? '<button class="pill" id="cdel" style="font-size:13px">Quitar</button>' : ''}</div></div>
       ${nav.html}
@@ -1703,6 +1850,7 @@ function viewCard(cardId) {
       if (ent) { ent.copies = copiesOf(cardId).map(x => Object.assign({}, x, { lang: !x.lang || x.lang === from ? to : x.lang })); }
       if (COL.sell[cardId] && COL.sell[cardId].lang === from) COL.sell[cardId].lang = to;
       saveCol(); toast(to === 'EN' ? 'Esta carta la coleccionas en inglés' : 'Esta carta la coleccionas en español'); viewCard(cardId); });
+    $view.querySelectorAll('[data-dexpick]').forEach(b => b.onclick = () => { dexToggle(+b.dataset.dexpick, cardId); draw(); });
     { const cmo = document.getElementById('cardmore'); if (cmo) cmo.ontoggle = () => lsSet('cardmore', cmo.open ? '1' : '0'); }
     $view.querySelectorAll('[data-mv]').forEach(x => x.onchange = () => { toggleVariant(cardId, c.set_id, uv[+x.dataset.mv], vs); viewCard(cardId); });
     $view.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { COL.hide ||= {}; const k = cardId + '|' + vkey(uv[+b.dataset.hv]); if (COL.hide[k]) delete COL.hide[k]; else COL.hide[k] = 1; saveCol(); viewCard(cardId); });
@@ -3473,6 +3621,7 @@ const IC = {
   heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/>',
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',
   printer: '<path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v6.5H7z"/>',
+  dex: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="9" cy="8" r="2"/><path d="M8 13h8M8 17h5M14 8h2"/>',
   chev: '<path d="M9 5l7 7-7 7"/>',
 };
 const ico = (n, s = 20, extra = '') => `<svg class="ico ${extra}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ''}</svg>`;
@@ -3501,6 +3650,8 @@ function viewMore() {
     <div class="gsec"><span class="ghead">Tu colección</span><div class="group">
       ${grow('#/stats', 'stats', '#7C5CFA', 'Números y valor', 'Estadísticas, rentabilidad e informe en PDF')}
       ${grow('#/sealed', 'box', '#C79A3A', 'Sellado', pl(n('sealed'), 'producto', 'productos'))}
+      ${grow('#/pokedex', 'dex', '#D64545', 'Pokédex', `Tu carta favorita de cada Pokémon · ${n('dexPick')} de ${DEX_N}`)}
+      ${grow('#/pokemon', 'star', '#E3B341', 'Por Pokémon', pl(n('pokes'), 'Pokémon que sigues', 'Pokémon que sigues'))}
       ${grow('#/illustrators', 'brush', '#E0752B', 'Ilustradores', pl(n('illustrators'), 'colección que sigues', 'colecciones que sigues'))}
       ${grow('#/raras', 'star', '#E3B341', 'Mis raras ★', 'Las raras que has elegido de todos tus sets')}
       ${grow('#/etiquetas', 'printer', '#4C8DF6', 'Etiquetas de álbumes', 'Lomo y portada para imprimir')}
@@ -3661,7 +3812,8 @@ function viewSearch() {
     if (rows === null) rows = q(`${SEL} WHERE c.name_es LIKE ? OR c.name_en LIKE ? OR c.name_ja LIKE ? ORDER BY s.release_date DESC LIMIT 80`, [like, like, like]);
     const setsHtml = setHits.length ? `<div class="list" style="margin-bottom:12px">${setHits.map(h => `<a class="item" href="#/set/${encodeURIComponent(h.set_id)}"><div class="col" style="flex:1;min-width:0"><b class="ell">${esc(h.name)}</b><span class="muted">${h.lang === 'es' ? 'Español' : h.lang === 'ja' ? 'Japonés' : 'Inglés'} · ${h.n} cartas${h.release_date ? ' · ' + esc(h.release_date.slice(0, 4)) : ''}</span></div>${abbrTag(h.abbr)}</a>`).join('')}</div>` : '';
     const vm = variantsOf(rows.map(r => r.card_id));
-    document.getElementById('res').innerHTML = setsHtml + (rows.length ? '<div class="list">' : '') + rows.map(r => `<a class="item" href="#/card/${encodeURIComponent(r.card_id)}">${img(r.image_base, 'thumb', '', r.card_id)}<div class="col" style="flex:1"><b>${esc(r.name)} ${COL.cards[r.card_id] ? '<span class="up">✓</span>' : ''}</b><span class="muted">${esc(r.set_name)} · ${esc(r.local_id)}${r.rarity && r.rarity !== 'None' ? ' · ' + esc(r.rarity) : ''}${r.region === 'asia' ? ' · JP' : ''}</span></div><b>${eur(cheapest(vm[r.card_id], r.card_id))}</b></a>`).join('') + (rows.length ? '</div>' : setHits.length ? '' : '<p class="muted">Sin resultados.</p>');
+    const ds = dexSearch(searchQ).slice(0, 6), dexHtml = ds.length ? `<div class="chips" style="margin-bottom:12px">${ds.map(d => `<a class="chip" href="#/dex/${d}">${ico('dex', 14)}Todas las de ${esc(dexName(d, ''))}</a>`).join('')}</div>` : '';
+    document.getElementById('res').innerHTML = dexHtml + setsHtml + (rows.length ? '<div class="list">' : '') + rows.map(r => `<a class="item" href="#/card/${encodeURIComponent(r.card_id)}">${img(r.image_base, 'thumb', '', r.card_id)}<div class="col" style="flex:1"><b>${esc(r.name)} ${COL.cards[r.card_id] ? '<span class="up">✓</span>' : ''}</b><span class="muted">${esc(r.set_name)} · ${esc(r.local_id)}${r.rarity && r.rarity !== 'None' ? ' · ' + esc(r.rarity) : ''}${r.region === 'asia' ? ' · JP' : ''}</span></div><b>${eur(cheapest(vm[r.card_id], r.card_id))}</b></a>`).join('') + (rows.length ? '</div>' : setHits.length ? '' : '<p class="muted">Sin resultados.</p>');
   };
   inp.oninput = () => { clearTimeout(t); t = setTimeout(run, 200); };
   run();
@@ -3879,7 +4031,7 @@ function route() {
   ordenAuto();
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   const [, a, b] = h.split('/');
-  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', ventas: 'more', importarcm: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', sinimagen: 'more', etiquetas: 'more' }[a || ''] || 'home';
+  const tab = { '': 'home', sets: 'sets', set: 'sets', card: 'sets', ocard: 'sets', illustrators: 'more', illustrator: 'sets', search: 'search', alerts: 'more', wish: 'more', settings: 'more', more: 'more', buy: 'buy', scan: 'search', dex: 'sets', stats: 'more', calendario: 'more', show: 'more', expenses: 'more', sealed: 'more', sealeditem: 'sets', sell: 'more', ofertas: 'more', envios: 'more', abrir: 'more', aperturas: 'more', intercambio: 'more', i: 'more', feria: 'more', regalos: 'more', g: 'more', informe: 'more', rentabilidad: 'more', metas: 'more', avisos: 'more', papelera: 'more', vender: 'more', ventas: 'more', importarcm: 'more', centrado: 'sets', widget: 'more', faltas: 'sets', simulador: 'more', raras: 'more', pokedex: 'sets', pokemon: 'sets', sinimagen: 'more', etiquetas: 'more' }[a || ''] || 'home';
   $tabs.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.t === tab));
   window.scrollTo(0, 0);
   $view.classList.remove('vin'); void $view.offsetWidth; $view.classList.add('vin');   // entrada suave de cada pantalla
@@ -3927,6 +4079,8 @@ function route() {
     else if (a === 'buy') viewBuy();
     else if (a === 'scan') viewScan();
     else if (a === 'dex') viewDex(+b);
+    else if (a === 'pokedex') viewPokedex();
+    else if (a === 'pokemon') viewPokemon();
     else if (a === 'stats') viewStats();
     else if (a === 'calendario') viewCalendar();
     else if (a === 'show') viewShow(b ? decodeURIComponent(b) : '');
