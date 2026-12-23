@@ -1,0 +1,37 @@
+name: Cazachollos (lista de deseos en eBay)
+
+on:
+  schedule:
+    - cron: "41 6-21/3 * * *"   # cada 3 horas durante el día
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["cazachollos.py", ".github/workflows/cazachollos.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cazachollos
+  cancel-in-progress: false
+
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+      EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+      EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar la base de precios
+        if: env.EBAY_CLIENT_ID != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download datos --pattern 9bolsillos.db --clobber && pip install --quiet pywebpush
+      - name: Buscar chollos
+        run: python3 cazachollos.py --db 9bolsillos.db

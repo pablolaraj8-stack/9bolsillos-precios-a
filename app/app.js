@@ -1901,7 +1901,7 @@ function alertStatus() {
   if (!list.length || !DB) return [];
   const ids = [...new Set(list.map(a => a.cm))];
   const pr = {}; q(`SELECT * FROM prices WHERE cm_product_id IN (${ids.map(() => '?').join(',')})`, ids).forEach(r => pr[r.cm_product_id] = r);
-  const info = {}; q(`SELECT c.card_id, ${NAME} name, c.local_id, c.image_base, s.lang, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${list.map(() => '?').join(',')})`, list.map(a => a.card)).forEach(r => info[r.card_id] = r);
+  const info = {}; q(`SELECT c.card_id, ${NAME} name, c.local_id, c.image_base, c.name_en, s.card_count, s.lang, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${list.map(() => '?').join(',')})`, list.map(a => a.card)).forEach(r => info[r.card_id] = r);
   const vm = variantsOf([...new Set(list.map(a => a.card))]);
   return list.map(a => {
     const vr = (vm[a.card] || []).find(v => v.cm_product_id === a.cm && (v.variant || '') === (a.variant || '')) || Object.assign({ variant: a.variant }, pr[a.cm] || {});
@@ -1925,6 +1925,22 @@ function sealedWatchSection() {
   return `<div id="swl" class="col" style="gap:8px"><h2>Sellado con precio objetivo</h2><div class="list">${ids.filter(id => info[id]).map(id => { const x = info[id], t = COL.sealedAlerts[id].target, b = sealedBestNow(x), hit = b && b.p <= t;
     return `<a class="item" href="#/sealeditem/${id}"><div class="sthumb">${sealedPhotoTag(x, x.ib)}</div><div class="col" style="flex:1;min-width:0;gap:2px"><b class="ell">${esc(sealedEsName(x, x.set_name))}</b><span class="muted ell">Objetivo ${eur(t)}${b ? ' · ahora en ' + esc(b.s) : ''}</span>${hit ? rateChip('good', ' · ya está') : ''}</div><b>${b ? eur(b.p) : '—'}</b></a>`; }).join('')}</div></div>`;
 }
+/* ---------- cazachollos: rebajas de tus deseos y búsqueda en webs de segunda mano ----------
+   Los avisos los mandan notify_extra.py (Cardmarket, cada mañana) y cazachollos.py (eBay, cada 3 horas) */
+const cazaPct = () => +COL.cazaPct || 15;
+function wishDrop(a) {   // cuánto está hoy por debajo de su media de 30 días (0,2 = 20 %)
+  const v = a.vr || {}, h = isRevHolo(v), t = h ? v.trend_holo : v.trend, m = h ? v.avg30_holo : v.avg30;
+  return t >= 2 && m ? 1 - t / m : 0;
+}
+function huntLinks(a) {
+  const i = a.info, en = isEn(a.card), nm = (en || i.lang === 'ja' ? i.name_en : i.name) || i.name, n = /^\d+$/.test(i.local_id || '') && i.card_count && !/promo/i.test(i.set_name || '') ? `${+i.local_id}/${i.card_count}` : i.local_id || '';
+  const max = a.target || (a.now ? a.now * (1 - cazaPct() / 100) : null), e = encodeURIComponent, cap = max ? Math.max(1, Math.round(max)) : null;
+  return { max: cap, l: [['Wallapop', `https://es.wallapop.com/search?keywords=${e(`pokemon ${nm} ${n}`.trim())}${cap ? '&max_sale_price=' + cap : ''}&order_by=newest`],
+    ['Vinted', `https://www.vinted.es/catalog?search_text=${e(`${nm} ${n}`.trim())}${cap ? '&price_to=' + cap + '&currency=EUR' : ''}&order=newest_first`],
+    ['eBay', `https://www.ebay.es/sch/i.html?_nkw=${e(`${nm} ${n}`.trim())}${cap ? '&_udhi=' + cap : ''}&_sop=15`],
+    ['Cardmarket', a.card ? cmLink(a.vr, { card_id: a.card, region: i.lang === 'ja' ? 'asia' : 'int', name: i.name, name_en: i.name_en }) : cmProductLink(a.cm, 'asia')]] };
+}
+let HUNT_OPEN = null;
 function viewWishlist() {
   const list = alertStatus();
   markAlertsSeen(list);
@@ -1936,17 +1952,21 @@ function viewWishlist() {
     ${list.length ? `<div class="card col" style="gap:6px"><span class="muted">${list.length} carta${list.length > 1 ? 's' : ''} · comprarlo todo hoy</span>
       <div class="big">${eur(total)}</div>
       <span class="muted">Al precio mínimo publicado: <b style="color:var(--tx)">${eur(lowTotal)}</b>${hits.length ? ` · <span class="up">${hits.length} ya ${hits.length > 1 ? 'están' : 'está'} en tu objetivo (${eur(hitsCost)})</span>` : ''}</span></div>
+      ${(() => { const dr = list.filter(a => !a.bulk && wishDrop(a) >= cazaPct() / 100).length;
+        return `<div class="card col" style="gap:4px"><b>🔥 Cazachollos</b><span>${dr ? `Hoy ${dr === 1 ? 'hay 1 carta rebajada' : `hay ${dr} cartas rebajadas`} un ${cazaPct()} % o más.` : `Hoy ninguna está un ${cazaPct()} % por debajo de su media.`}</span><a href="#/avisos" style="font-size:13px">Cambiar el descuento o los avisos</a></div>`; })()}
       <div class="list">${list.map(a => {
+        const drop = wishDrop(a), hl = HUNT_OPEN === a.key ? huntLinks(a) : null;
         const near = a.ratio == null ? 'Sin precio objetivo' : a.hit ? '¡Ya está en tu objetivo!' : `A un ${Math.round((a.ratio - 1) * 100)} % de tu objetivo`;
-        return `<div class="item" style="${a.hit ? 'background:#12271D;border-radius:10px;padding:10px' : ''}">
+        return `<div class="item" style="flex-wrap:wrap;${a.hit ? 'background:rgba(61,220,151,.13);border-radius:10px;padding:10px' : ''}">
         <a href="${a.card ? '#/card/' + encodeURIComponent(a.card) : esc(a.route || '#/wish')}" style="display:flex;gap:12px;align-items:center;flex:1;color:var(--tx)">${a.card ? img(a.info.image_base, 'thumb', '', a.card) : a.info.img ? `<img class="thumb" loading="lazy" src="${esc(a.info.img)}" alt="">` : '<div class="thumb"></div>'}<div class="col" style="flex:1"><b>${esc(a.info.name)}${a.info.local_id ? ' · ' + esc(a.info.local_id) : ''}</b><span class="muted">${a.card ? esc(a.info.set_name) + ' · ' + esc(vLabel(a.vr || { variant: a.variant })) : esc(a.info.set_name) + ' · Japonesa'}</span>
-        <span style="font-size:13px" class="${a.hit ? 'up' : ''}">${near}${a.target ? ` · objetivo ${eur(a.target)}` : ''}${!a.hit && a.lowHit ? ` · <span class="up">hay ofertas desde ${eur(a.low)}</span>` : ''}</span></div>
-        <b>${eur(a.now)}</b></a><button class="pill" data-bought="${esc(a.key)}" title="La he comprado">✓</button></div>`;
+        <span style="font-size:13px" class="${a.hit ? 'up' : ''}">${near}${a.target ? ` · objetivo ${eur(a.target)}` : ''}${!a.hit && a.lowHit ? ` · <span class="up">hay ofertas desde ${eur(a.low)}</span>` : ''}</span>${drop >= cazaPct() / 100 ? `<span class="rate good" style="align-self:flex-start">Rebajada un ${Math.round(drop * 100)} %</span>` : ''}</div>
+        <b>${eur(a.now)}</b></a><button class="pill" data-hunt="${esc(a.key)}" aria-expanded="${!!hl}" aria-label="Buscar ${esc(a.info.name)} en otras webs">${ico('search', 17)}</button><button class="pill" data-bought="${esc(a.key)}" title="La he comprado">✓</button>${hl ? `<div class="col" style="flex-basis:100%;gap:6px"><span class="muted">Buscar${hl.max ? ` por ${hl.max} € o menos` : ''} en:</span><div class="chips">${hl.l.map(([w, u]) => `<a class="chip" target="_blank" rel="noopener" href="${esc(u)}">${w} ${ico('external', 13)}</a>`).join('')}</div></div>` : ''}</div>`;
       }).join('')}</div>`
       : `<div class="card muted">Tu lista está vacía. Abre cualquier carta y pulsa "♡ La quiero". Si le pones un precio objetivo, te avisa cuando baje.</div>`}
     <p class="muted">Ordenadas de la más cercana a tu objetivo a la más lejana. "✓" la pasa a tu colección y apunta la compra en tus gastos.</p>
     ${sealedWatchSection()}</div>`;
   if (!SHOPS && Object.keys(COL.sealedAlerts || {}).length) loadShops().then(() => { const el = document.getElementById('swl'); if (el && location.hash === '#/wish') el.outerHTML = sealedWatchSection(); });
+  $view.querySelectorAll('[data-hunt]').forEach(b => b.onclick = () => { const y = scrollY; HUNT_OPEN = HUNT_OPEN === b.dataset.hunt ? null : b.dataset.hunt; viewWishlist(); scrollTo(0, y); });
   const ub = document.getElementById('unbulk'); if (ub) ub.onclick = () => { const ks = Object.keys(COL.alerts).filter(k => COL.alerts[k].bulk); if (!confirm(`¿Quitar ${ks.length} cartas de tu lista de deseos? Las que añadiste una a una se quedan.`)) return; ks.forEach(k => delete COL.alerts[k]); saveCol(); toast('Lista de deseos limpia'); viewWishlist(); };
   $view.querySelectorAll('[data-bought]').forEach(b => b.onclick = () => {
     const a = list.find(x => x.key === b.dataset.bought); if (!a) return;
@@ -3958,6 +3978,8 @@ async function pushCard() {
     body = perm === 'denied' ? '<span class="muted">Has bloqueado las notificaciones de 9Bolsillos. Actívalas en los ajustes del navegador o del móvil y vuelve aquí.</span>'
       : sub ? `<span class="up" style="font-weight:600">Activados en este dispositivo</span><span class="muted">${Object.values(COL.alerts).filter(a => a.target).length} deseos con precio objetivo.</span>
         <div class="col" style="gap:8px"><label class="f"><b>Chollos de sellado</b><span class="muted">Producto en español a buen precio con envío</span><select id="pschol"><option value="all" ${(COL.chollos || 'all') === 'all' ? 'selected' : ''}>Avisarme de todos</option><option value="marked" ${COL.chollos === 'marked' ? 'selected' : ''}>Solo de los productos que marque</option><option value="off" ${COL.chollos === 'off' ? 'selected' : ''}>No avisar</option></select></label>
+        <label class="tg"><span class="col"><b>Cazachollos de tus deseos</b><span class="muted">Cartas de tu lista de deseos rebajadas en Cardmarket o baratas en eBay</span></span><input type="checkbox" class="sw" id="pscaza" ${COL.cazaOff ? '' : 'checked'}></label>
+        <label class="f">Es un chollo si está más barata al menos un<select id="pscpct">${[10, 15, 20, 30].map(x => `<option value="${x}" ${x === cazaPct() ? 'selected' : ''}>${x} %</option>`).join('')}</select></label>
         <label class="tg"><span class="col"><b>Resumen de la semana (domingos)</b><span class="muted">Los domingos: cuánto vale tu colección y qué se ha movido</span></span><input type="checkbox" class="sw" id="psweek" ${COL.weeklyOff ? '' : 'checked'}></label>
         <label class="tg"><span class="col"><b>Cartas nuevas de Komiya</b><span class="muted">Cuando sale una carta suya nueva en un set japonés</span></span><input type="checkbox" class="sw" id="pskom" ${COL.komiyaOff ? '' : 'checked'}></label>
         <label class="tg"><span class="col"><b>Cartas que te faltan, rebajadas</b><span class="muted">Cartas que te faltan, un 15 % por debajo de su media</span></span><input type="checkbox" class="sw" id="psrad" ${COL.radarOff ? '' : 'checked'}></label>
@@ -3973,7 +3995,8 @@ async function pushCard() {
   const pc = document.getElementById('pschol'); if (pc) pc.onchange = () => { if (pc.value === 'all') delete COL.chollos; else COL.chollos = pc.value; saveCol(); toast('Guardado'); };
   const pw = document.getElementById('psweek'); if (pw) pw.onchange = () => { if (pw.checked) delete COL.weeklyOff; else COL.weeklyOff = true; saveCol(); };
   const pk = document.getElementById('pskom'); if (pk) pk.onchange = () => { if (pk.checked) delete COL.komiyaOff; else COL.komiyaOff = true; saveCol(); };
-  [['psrad', 'radarOff'], ['psrev', 'reventaOff'], ['psvd', 'venderOff'], ['psprev', 'preventaOff'], ['psgoal', 'goalsOff']].forEach(([id, k]) => { const el = document.getElementById(id); if (el) el.onchange = () => { if (el.checked) delete COL[k]; else COL[k] = true; saveCol(); }; });
+  { const cp = document.getElementById('pscpct'); if (cp) cp.onchange = () => { COL.cazaPct = +cp.value; saveCol(); toast('Guardado'); }; }
+  [['pscaza', 'cazaOff'], ['psrad', 'radarOff'], ['psrev', 'reventaOff'], ['psvd', 'venderOff'], ['psprev', 'preventaOff'], ['psgoal', 'goalsOff']].forEach(([id, k]) => { const el = document.getElementById(id); if (el) el.onchange = () => { if (el.checked) delete COL[k]; else COL[k] = true; saveCol(); }; });
   if (on) on.onclick = async () => {
     try {
       if (await Notification.requestPermission() !== 'granted') { toast('Sin permiso para notificaciones'); return pushCard(); }

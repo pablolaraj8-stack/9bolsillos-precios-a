@@ -4,6 +4,7 @@
 - Precio objetivo de sellado: «avísame si la ETB X baja de 55 €».
 - Resumen de la semana (domingos): cuánto ha cambiado tu colección y qué se ha movido más.
 - Cartas nuevas de Tomokazu Komiya en sets japoneses.
+- Cazachollos: cartas de tu lista de deseos rebajadas en Cardmarket (en eBay las busca cazachollos.py).
 - Reventa: sellado en tiendas españolas que deja beneficio vendiéndolo en Cardmarket (tras la comisión).
 - Qué vender: cartas y sellado de tu colección que ya valen el doble de lo que pagaste o están en máximos de 90 días.
 
@@ -183,7 +184,8 @@ def run(a, db, subs, users, webpush, WebPushException, claims, now, api):
                     P.log(uid, [('kom:' + r[0], 0) for r in todo], now)
         # 5) cartas que te faltan, rebajadas (sets en español que tienes empezados)
         if not d.get('radarOff'):
-            hits, clear = radar(db, d), []
+            wished = {x.get('card') for x in (d.get('alerts') or {}).values() if x and not x.get('bulk')}   # esas ya las lleva el aviso de deseos
+            hits, clear = [h for h in radar(db, d) if h[0][3:] not in wished], []
             keys = {h[0] for h in hits}
             clear = [k for (u, k) in logs if u == uid and k.startswith('rd:') and k not in keys]
             P.unlog(uid, clear)
@@ -194,6 +196,19 @@ def run(a, db, subs, users, webpush, WebPushException, claims, now, api):
                 t = '📉 Una carta que te falta está rebajada' if len(new) == 1 else f'📉 {len(new)} cartas que te faltan, rebajadas'
                 if P.send(uid, t, '\n'.join(lines), site + '/#/buy', '9b-radar'):
                     P.log(uid, [(k, pr) for k, _, pr, _, _ in new], now)
+
+        # 10) cazachollos: cartas de tu lista de deseos rebajadas en Cardmarket, tengan o no precio objetivo
+        if not d.get('cazaOff'):
+            hits = deseos(db, d)
+            keys = {h[0] for h in hits}
+            P.unlog(uid, [k for (u, k) in logs if u == uid and k.startswith('wd:') and k not in keys])
+            new = [h for h in hits if logs.get((uid, h[0])) is None or h[2] <= logs[(uid, h[0])] * 0.95]
+            if new:
+                new.sort(key=lambda h: h[3])
+                lines = [f'{n}: {eur(pr)} (−{round(-dif * 100)} % sobre su media del mes)' for _, n, pr, dif in new[:4]] + ([f'y {len(new) - 4} más'] if len(new) > 4 else [])
+                t = '🔥 Una carta de tus deseos está rebajada' if len(new) == 1 else f'🔥 {len(new)} cartas de tus deseos, rebajadas'
+                if P.send(uid, t, '\n'.join(lines), site + '/#/wish', '9b-caza'):
+                    P.log(uid, [(k, pr) for k, _, pr, _ in new], now)
 
         # 6) preventas de sets nuevos en español
         if not d.get('preventaOff'):
@@ -359,6 +374,27 @@ def radar(db, d):
     for cid, (t, a, n, sn) in best.items():
         if t >= 2 and t <= a * 0.85:
             out.append(('rd:' + cid, n, t, t / a - 1, sn))
+    return out
+
+
+def deseos(db, d):
+    """Deseos puestos uno a uno cuya tendencia está hoy cazaPct (15 %) o más por debajo de su media de 30 días (desde 2 €).
+    Los que ya cumplen su precio objetivo no se repiten: los avisa notify.py."""
+    from notify import price_of, card_name
+    pct, out = float(d.get('cazaPct') or 15), []
+    for key, al in (d.get('alerts') or {}).items():
+        if not al or al.get('bulk') or not al.get('cm'):
+            continue
+        t, low = price_of(db, al['cm'], al.get('variant'))
+        r = db.execute('SELECT trend, avg30, trend_holo, avg30_holo FROM prices WHERE cm_product_id=?', (al['cm'],)).fetchone()
+        if not r or t is None:
+            continue
+        a30 = r[3] if t == r[2] and t != r[0] else r[1]
+        tgt = al.get('target')
+        if tgt and min(x for x in (t, low) if x is not None) <= tgt:
+            continue
+        if a30 and t >= 2 and t <= a30 * (1 - pct / 100):
+            out.append(('wd:' + key, card_name(db, al['card']) if al.get('card') else al.get('name', 'Carta'), t, t / a30 - 1))
     return out
 
 
