@@ -252,7 +252,7 @@ CREATE TABLE sets(
 CREATE TABLE cards(
   card_id TEXT PRIMARY KEY, set_id TEXT REFERENCES sets(set_id), local_id TEXT,
   name_es TEXT, name_en TEXT, name_ja TEXT, rarity TEXT, dex_id INTEGER, image_base TEXT,
-  name_local TEXT, illustrator TEXT, kind TEXT, ptype TEXT);
+  name_local TEXT, illustrator TEXT, kind TEXT, ptype TEXT, released TEXT);
 CREATE TABLE cm_products(
   cm_product_id INTEGER PRIMARY KEY, kind TEXT, name TEXT, category TEXT,
   cm_expansion_id INTEGER, date_added TEXT);
@@ -345,6 +345,40 @@ def load_extra(path, singles_path):
     return sets, cards
 
 
+def add_ja_and_dates(sets, cards):
+    """Cartas japonesas que TCGdex no tiene (datos/cartas_ja.json) y fecha propia de cada promo (datos/promos_fechas.json):
+    sin ella, todas las promos de una serie saldrían con la fecha en que empezó la serie."""
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
+    d = json.load(open(os.path.join(base, "cartas_ja.json"), encoding="utf-8"))
+    have = {s["set_id"] for s in sets}
+    for s in d["sets"]:
+        if s["set_id"] not in have:
+            sets.append(dict(set_id=s["set_id"], region="asia", serie=s["serie"], serie_id=s["serie"], lang="ja", name_es=None, name_en=s["name_en"],
+                             name_ja=s["name_ja"], release=s["release"], count=s["count"], cm_exp=s["cm_exp"], abbr=None, name_local=s["name_ja"]))
+    ids, n = {c["card_id"]: c for c in cards}, 0
+    for c in d["cards"]:
+        cid = f'{c["set_id"]}-{c["local"]}'
+        if cid in ids:
+            continue
+        cards.append(dict(card_id=cid, set_id=c["set_id"], local=c["local"], name_es=None, name_en=None, name_ja=c["name_ja"], rarity=None,
+                          dex=c["dex"], name_local=c["name_ja"], illustrator=c["illustrator"], ptype=c["ptype"], kind="Pokemon", image=None, sig=None,
+                          released=c.get("released"), variants=[(c["cm"], "normal", None, None, None, None)]))
+        n += 1
+    for cid, cm in d["enlaces"].items():
+        if cid in ids and not ids[cid]["variants"]:
+            ids[cid]["variants"] = [(cm, "normal", None, None, None, None)]
+    f, m = json.load(open(os.path.join(base, "promos_fechas.json"), encoding="utf-8")), 0
+    lang = {}
+    for s in sets:
+        lang.setdefault(s["set_id"], s["region"])
+    for c in cards:
+        if c["set_id"] in f and lang.get(c["set_id"]) == "int":
+            r = f[c["set_id"]].get(re.sub(r"^[A-Z]*0*(?=\d)", "", c["local"]))
+            if r:
+                c["released"] = r; m += 1
+    print("Cartas japonesas añadidas:", n, "| promos con su fecha:", m)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tcgdex", required=True)
@@ -367,12 +401,13 @@ def main():
     xs = [x for x in xs if x["set_id"] not in have]   # en cuanto TCGdex lo tenga, manda TCGdex
     keep = {x["set_id"] for x in xs}
     sets += xs; cards += [c for c in xc if c["set_id"] in keep]
+    add_ja_and_dates(sets, cards)
     db.executemany("INSERT OR IGNORE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                    [(s["set_id"], s["region"], s["serie"], s["name_es"], s["name_en"], s["name_ja"],
                      s["release"], s["count"], s["cm_exp"], s["lang"], s.get("name_local"), s.get("abbr")) for s in sets])
-    db.executemany("INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    db.executemany("INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                    [(c["card_id"], c["set_id"], c["local"], c["name_es"], c["name_en"], c["name_ja"],
-                     c["rarity"], c["dex"], c["image"], c["name_local"], c["illustrator"], c.get("kind"), c.get("ptype")) for c in cards])
+                     c["rarity"], c["dex"], c["image"], c["name_local"], c["illustrator"], c.get("kind"), c.get("ptype"), c.get("released")) for c in cards])
 
     # Reimpresiones de sets extra: foto (en español), ilustrador y nº de Pokédex de la carta original
     db.executemany("""UPDATE cards SET image_base = COALESCE(image_base, (SELECT o.image_base FROM cards o WHERE o.card_id = ?)),

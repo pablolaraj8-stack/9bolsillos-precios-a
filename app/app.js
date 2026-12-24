@@ -347,6 +347,7 @@ function openDb(bytes) {
   if (!ok.length) throw new Error('No parece la base de datos de 9Bolsillos');
   try { db.create_function('en9', id => isEn(id) ? 1 : 0); } catch (e) {}
   DB = db; PRICE_DATE = ok[0].values[0][0];
+  for (const k in COLS) delete COLS[k];   // otra base puede traer columnas nuevas
   HAS_HISTORY = db.exec("SELECT 1 FROM sqlite_master WHERE name='history'").length > 0;
   HAS_FOIL = db.exec("SELECT 1 FROM pragma_table_info('card_variants') WHERE name='foil'").length > 0;
   HAS_EXTRA = db.exec("SELECT 1 FROM sqlite_master WHERE name='cm_extra'").length > 0;
@@ -956,7 +957,7 @@ function finishLine(cost, n) {
 function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
   const kind = opts.kind || 'set', mode = SORT[kind];
   const pr = c => { const p = COL.cards[c.card_id] ? ownPrice(c.card_id, vmap[c.card_id]) : cheapest(vmap[c.card_id], c.card_id); return p ?? -1; };
-  const num = c => [parseInt(c.local_id, 10) || 0, c.local_id || ''];
+  const num = c => [(/^\d/.test(c.local_id || '') ? 0 : 1e5) + parseInt((String(c.local_id || '').match(/\d+/) || [0])[0], 10), c.local_id || ''];
   const byRel = (a, b) => (a.release_date || '').localeCompare(b.release_date || '') || (a.set_id || '').localeCompare(b.set_id || '') || num(a)[0] - num(b)[0];
   const cards = cards0.filter(c => !hiddenCard(c)).sort(mode === 'new' ? (a, b) => byRel(b, a) : mode === 'old' ? byRel : mode === 'price_desc' ? (a, b) => pr(b) - pr(a) : mode === 'price_asc' ? (a, b) => (pr(a) < 0) - (pr(b) < 0) || pr(a) - pr(b) : mode === 'name' ? (a, b) => (a.name || '').localeCompare(b.name || '', 'es') : (a, b) => num(a)[0] - num(b)[0] || num(a)[1].localeCompare(num(b)[1]));
   // Entradas: una por carta (set básico) o una por versión (máster set)
@@ -1313,10 +1314,10 @@ function viewIllustrators() {
 function viewIllustrator(name) {
   const ord = (window.ORDEN || {})[name.toLowerCase()];
   if (ord && illLang === ord.lang && illOrden) { viewOrden(name, ord); const sim = similarSection(name); if (sim) $view.querySelector('.stack').insertAdjacentHTML('beforeend', sim); return; }
-  const cards = q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, s.release_date,
+  const cards = q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, ${RD()} release_date,
     (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es,
     COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id)
-    WHERE c.illustrator = ? COLLATE NOCASE AND ${langCond(illLang)} ORDER BY s.release_date, s.set_id, CAST(c.local_id AS INTEGER)`, [name]);
+    WHERE c.illustrator = ? COLLATE NOCASE AND ${langCond(illLang)} ORDER BY ${RD()}, s.set_id, CAST(c.local_id AS INTEGER)`, [name]);
   const vmap = variantsOf(cards.map(c => c.card_id));
   const fav = !!COL.illustrators[name];
   $view.innerHTML = `<div class="stack">
@@ -1607,6 +1608,11 @@ function dexExtra() {
   for (let i = 1; i <= DEX_N; i++) { const n = dexEn(i); if (n) names.push([i, new RegExp('(^|[^\\p{L}\\p{N}])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\p{L}\\p{N}])', 'u')]); }
   q(`SELECT card_id, name_en, dex_id FROM cards WHERE kind = 'Pokemon' AND name_en IS NOT NULL AND (dex_id IS NULL OR name_en LIKE '%&%')`).forEach(c =>
     names.forEach(([i, re]) => { if (i !== c.dex_id && re.test(c.name_en)) { (by[i] ||= []).push(c.card_id); (of[c.card_id] ||= []).push(i); } }));
+  // Cartas japonesas de varios Pokémon (エーフィ&デオキシスGX): se reparten con los nombres japoneses que ya hay en la base
+  const jaDex = {};
+  q(`SELECT name_ja, dex_id, COUNT(*) n FROM cards WHERE dex_id IS NOT NULL AND name_ja IS NOT NULL AND name_ja NOT LIKE '%&%' AND name_ja NOT LIKE '%＆%' GROUP BY name_ja, dex_id ORDER BY n`).forEach(r => { jaDex[r.name_ja] = r.dex_id; });
+  q(`SELECT card_id, name_ja, dex_id FROM cards WHERE kind = 'Pokemon' AND name_en IS NULL AND (name_ja LIKE '%&%' OR name_ja LIKE '%＆%')`).forEach(c =>
+    c.name_ja.replace(/\s*(GX|ＧＸ|LEGEND|EX|ex)$/, '').split(/[&＆]/).forEach(p => { const i = jaDex[p.trim()]; if (i && i !== c.dex_id) { (by[i] ||= []).push(c.card_id); (of[c.card_id] ||= []).push(i); } }));
   return (DEX_X = { db: DB, by, of });
 }
 const dexesOf = c => c.kind && c.kind !== 'Pokemon' ? [] : [...new Set([c.dex_id].concat(dexExtra().of[c.card_id] || []).filter(Boolean))];
@@ -1702,7 +1708,7 @@ let dexLang = 'es', dexLangFor = 0;
 const dexLangCond = l => l === 'all' ? "s.lang IN ('es','ja')" : l === 'ja' ? "s.lang='ja'" : "s.lang='es'";
 function dexCards(id, lang) {
   const x = dexExtra().by[id] || [];
-  return q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, s.release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
+  return q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, ${RD()} release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
     FROM cards c JOIN sets s USING(set_id) WHERE (c.dex_id = ? ${x.length ? `OR c.card_id IN (${x.map(() => '?').join(',')})` : ''}) AND ${dexLangCond(lang)}`, [id, ...x]).filter(c => !hiddenCard(c));
 }
 function viewDex(id) {
@@ -1790,7 +1796,7 @@ function trainerAfter(c) {
   loadTrainers().then(() => { const el = document.getElementById('tinfo'); if (!el) return; const h = trainerInfoHTML(c); if (h) { el.innerHTML = h; el.style.display = ''; } });
 }
 function viewCard(cardId) {
-  const c = q(`SELECT c.*, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name, s.region, s.card_count, s.release_date set_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE card_id=?`, [cardId])[0];
+  const c = q(`SELECT c.*, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name, s.region, s.card_count, ${RD()} set_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE card_id=?`, [cardId])[0];
   if (!c) { $view.innerHTML = '<p>Carta no encontrada.</p>'; return; }
   const vs = variantsOf([cardId])[cardId] || [];
   const e = COL.cards[cardId];
@@ -3439,10 +3445,12 @@ function similarSection(name) {
 
 /* ---------- Tu colección en números ---------- */
 const COLS = {};
+// Fecha de una carta: la suya si se conoce (promos), si no la de su set
+const RD = () => hasCol('cards', 'released') ? 'COALESCE(c.released, s.release_date)' : 's.release_date';
 const hasCol = (t, c) => (COLS[t] ||= q(`PRAGMA table_info(${t})`).map(r => r.name)).includes(c);
 function viewStats() {
   const ids = Object.keys(COL.cards), vm = variantsOf(ids);
-  const rows = ids.length ? q(`SELECT c.card_id, ${NAME} name, c.illustrator, c.dex_id, ${hasCol('cards', 'ptype') ? 'c.ptype' : 'NULL ptype'}, ${hasCol('cards', 'kind') ? 'c.kind' : 'NULL kind'}, c.image_base, c.local_id, s.release_date, s.lang, c.set_id, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
+  const rows = ids.length ? q(`SELECT c.card_id, ${NAME} name, c.illustrator, c.dex_id, ${hasCol('cards', 'ptype') ? 'c.ptype' : 'NULL ptype'}, ${hasCol('cards', 'kind') ? 'c.kind' : 'NULL kind'}, c.image_base, c.local_id, ${RD()} release_date, s.lang, c.set_id, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
     FROM cards c JOIN sets s USING(set_id) WHERE c.card_id IN (${ids.map(() => '?').join(',')})`, ids) : [];
   if (!rows.length) { $view.innerHTML = `<div class="stack"><div class="row"><a href="#/more" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a><h1>Tu colección en números</h1></div><p class="muted">Aún no tienes cartas en tu colección.</p></div>`; return; }
   const qty = id => COL.cards[id].qty || 1;

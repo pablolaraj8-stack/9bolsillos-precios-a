@@ -118,8 +118,11 @@ try:
         if _s.get("logo"): _logos[_s["set_id"]] = _s["logo"]; _logo_first.append(_s["set_id"])
         for _c in _s.get("cards", []):
             if _c.get("img"): _imgs.setdefault(f'{_s["set_id"]}-{_c["local"]}', _c["img"])
+    _ja = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "cartas_ja.json"), encoding="utf-8"))
+    for _c in _ja["cards"]:   # cartas japonesas que TCGdex no tiene
+        if _c.get("img"): _imgs.setdefault(f'{_c["set_id"]}-{_c["local"]}', _c["img"])
 except Exception as e:
-    print("sets_extra.json:", e)
+    print("sets_extra.json / cartas_ja.json:", e)
 
 # Las imágenes se descargan y se publican junto a la web: el iPhone no muestra las enlazadas
 # directamente desde CollectHolo. Si una descarga falla, se deja el enlace original.
