@@ -382,7 +382,7 @@ def add_ja_and_dates(sets, cards):
                           dex=c["dex"], name_local=c["name_ja"], illustrator=c["illustrator"], ptype=c["ptype"], kind="Pokemon", image=None, sig=None,
                           released=c.get("released"), variants=[(c["cm"], "normal", None, None, None, None)]))
         n += 1
-    for s in sets:   # fechas que TCGdex da solo con el mes (día 1); comprobadas en Bulbapedia
+    for s in sets:   # fechas de TCGdex equivocadas o solo con el mes; comprobadas en Bulbapedia y TCG Collector
         s["release"] = d["fechas_sets"].get(s["set_id"], s["release"])
     for cid, who in d["ilustradores"].items():
         if cid in ids:
