@@ -24,8 +24,8 @@
   {"set_id": "PCGVS", "local": "001", "name_ja": "裂空のデオキシス", "cm": 570224, "illustrator": "Nakaoka", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/f0/7f/b8/f07fb8c9d715acf84666882c97f23a268077410a237c5d095054efbd93f54715.webp"},
   {"set_id": "PCGVS", "local": "002", "name_ja": "裂空のデオキシス", "cm": 570239, "illustrator": "Nakaoka", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/ce/19/25/ce19259c560ba2c930342857ce98f18c5b1062524aea3a72f0f91bb7cf77a670.webp"},
   {"set_id": "PCGVS", "local": "No.001", "name_ja": "裂空のデオキシス", "cm": 902396, "illustrator": "Nakaoka", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/88/7d/56/887d56534b47f3ff29411014968c26f05064bc444c425a4d01d9b52733ff58ff.webp"},
-  {"set_id": "GBE", "local": "018", "name_ja": "デオキシスex", "cm": 783158, "illustrator": "Mitsuhiro Arita", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/eb/9c/40/eb9c402c8b51f1f4610d734324a1bf3c28b11f56526365d8b6770bfe37497c5f.webp"},
-  {"set_id": "GBE", "local": "019", "name_ja": "デオキシスex", "cm": 783159, "illustrator": "Mitsuhiro Arita", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/98/f0/9c/98f09cc3583d397931b5af2438247f522a5af0a29eb18a0fe12ddb4af5b6ace7.webp"},
+  {"set_id": "GBE", "local": "018", "name_ja": "デオキシスex", "cm": 783158, "illustrator": "Mitsuhiro Arita", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/da/07/1a/da071a4b49603d2b99d857d46d471d63a27078fb3f14eca822d6e329d4787f31.webp"},
+  {"set_id": "GBE", "local": "019", "name_ja": "デオキシスex", "cm": 783159, "illustrator": "Mitsuhiro Arita", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/f9/49/69/f9496982dcb23b8550d0af0ecea23e09a84a745745aa44095477eeac7cd32b01.webp"},
   {"set_id": "M10", "local": "008", "name_ja": "裂空の訪問者デオキシス", "cm": 566548, "illustrator": "Midori Harada", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/f3/b6/39/f3b639a5b095eb82840b01749410694aadc2f66ccf7b58a4b81b23da966a022f.webp"},
   {"set_id": "DP5b", "local": "027", "name_ja": "デオキシス ノーマルフォルム", "cm": 698374, "illustrator": "Kent Kanetsuna", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/fa/5b/e9/fa5be99bc9f39b329dba22bd18be74618254d637e0538b4f8bed5a774c8a10c3.webp"},
   {"set_id": "DP5b", "local": "028", "name_ja": "デオキシス アタックフォルム", "cm": 698377, "illustrator": "Kent Kanetsuna", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/1e/a3/f5/1ea3f51ca43830118f297aebd6351e70f93e1ca3c0e557e7f2a379937ddcf2b7.webp"},
@@ -43,5 +43,11 @@
   {"set_id": "SPD-ja", "local": "007", "name_ja": "デオキシスVSTAR", "cm": 667501, "illustrator": "5ban Graphics", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/80/d6/ae/80d6aef39559ccfb9206603f01d3776b084c1b05a983e2ec10afd5743df02146.jpg"},
   {"set_id": "SVEM-ja", "local": "006", "name_ja": "デオキシス", "cm": 734225, "illustrator": "Saya Tsuruta", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/cc/9a/16/cc9a16bf91b937d54de2584c65857313595b2d670ec1839338269f54767d13a7.jpg"}
  ],
- "enlaces": {"PCG2-045": 783579, "PCG2-046": 783581, "PCG7-037": 763500, "PCG7-047": 763510, "PCG7-035": 763498, "PCG7-022": 763485, "BW8a-025": 567868, "BW8a-053": 567897}
+ "enlaces": {"PCG2-045": 783579, "PCG2-046": 783581, "PCG7-037": 763500, "PCG7-047": 763510, "PCG7-035": 763498, "PCG7-022": 763485, "BW8a-025": 567868, "BW8a-053": 567897},
+ "fotos": {
+   "M4-031": "https://static.tcgcollector.com/content/images/b8/0e/2a/b80e2a34861df07b73750395f92cac95850ce5358567380e442cbd2039108c58.webp",
+   "M4-032": "https://static.tcgcollector.com/content/images/07/26/34/072634617e36374d09d306eaac39df55445e7f8115df5d8d3dc74f698a762eb0.webp",
+   "M4-033": "https://static.tcgcollector.com/content/images/83/0e/9e/830e9e7f4a50b6cf6f27e069e609671e6c7983b62f93f26e8675a6d7b2d24e8d.webp",
+   "M4-034": "https://static.tcgcollector.com/content/images/f1/cd/bf/f1cdbf42e7b21756fc22fd7977d962bab79c2a71821047d238852de0fb95a923.webp"
+ }
 }
