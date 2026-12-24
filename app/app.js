@@ -754,7 +754,8 @@ const wantIds = () => { const t = COL.updatedAt || 0; if (_WANT.t !== t) _WANT =
 const isWant = id => wantIds().has(id);
 const isPick = id => !!(COL.picks || {})[id] || isWant(id);
 const inGoal = (c, count) => isBaseCard(c, count) || isPick(c.card_id) || !!COL.cards[c.card_id];
-const baseVs = vs => { const n = (vs || []).filter(v => !isRevHolo(v)); return n.length ? n : (vs || []); };
+// Las versiones con sello (torneos, réplicas de mazos del Mundial…) son otro producto: no marcan el precio de la carta normal
+const baseVs = vs => { const n = (vs || []).filter(v => !isRevHolo(v)), s = n.filter(v => !v.stamp); return s.length ? s : n.length ? n : (vs || []); };
 const bestBaseV = vs => baseVs(vs).slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0];
 // Progreso del máster set: versiones que tienes de todas las que cuentan en ese set
 function masterProgress(setId) {

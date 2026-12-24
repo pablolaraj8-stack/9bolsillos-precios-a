@@ -148,6 +148,23 @@ def _norm_name(s):
     return re.sub(r"\b([mf]) \1\b", r"\1", s)
 
 
+# Call of Legends: TCGdex tiene cruzados los productos de las shiny y de su versión normal. En Cardmarket los 11 primeros
+# productos del set (279633-279643) son las SL; comprobado con las fichas de Deoxys CL2 y CLSL01.
+COL_SWAP = {"2": "SL1", "3": "SL2", "6": "SL4", "9": "SL5", "12": "SL6", "15": "SL7", "19": "SL8", "20": "SL10"}
+
+
+def swap_call_of_legends(cards):
+    by = {c["local"]: c for c in cards if c["set_id"] == "col1"}
+    for n, s in COL_SWAP.items():
+        a, b = by.get(n), by.get(s)
+        if not (a and b and a["variants"] and b["variants"]):
+            continue
+        x, y = a["variants"][0][0], b["variants"][0][0]
+        if x and y and x <= 279643 < y:   # si TCGdex lo corrige, no se toca
+            a["variants"] = [(y, *v[1:]) if v[0] == x else v for v in a["variants"]]
+            b["variants"] = [(x, *v[1:]) if v[0] == y else v for v in b["variants"]]
+
+
 def fix_shared_products(cards, sets, products):
     """TCGdex pone a veces el mismo producto de Cardmarket a varias cartas del set (p. ej. los Deoxys 16, 17, 18, 98 y 99),
     y entonces comparten precio y enlace. Aquí se busca el producto propio de cada una por nombre + ataques dentro de su expansión.
@@ -468,6 +485,7 @@ def main():
 
     seen_ids = set()
     cards = [c for c in cards if not (c["card_id"] in seen_ids or seen_ids.add(c["card_id"]))]   # repetidas (Neo japonés): la base ya se queda con la primera
+    swap_call_of_legends(cards)
     fix_shared_products(cards, sets, json.load(open(a.singles, encoding="utf-8"))["products"])
 
     # Variantes: un mismo id de Cardmarket asignado a varias cartas distintas = ambiguo
