@@ -261,6 +261,7 @@ CREATE TABLE cm_products(
 CREATE TABLE cm_extra(
   cm_product_id INTEGER PRIMARY KEY, name TEXT, illustrator TEXT, ref_card_id TEXT, cm_expansion_id INTEGER, date_added TEXT);
 CREATE INDEX idx_extra_ill ON cm_extra(illustrator COLLATE NOCASE);
+CREATE TABLE card_only(card_id TEXT PRIMARY KEY);
 CREATE TABLE card_variants(
   card_id TEXT REFERENCES cards(card_id), cm_product_id INTEGER, variant TEXT, subtype TEXT, stamp TEXT,
   ambiguous INTEGER DEFAULT 0, foil TEXT, langs TEXT);
@@ -367,6 +368,26 @@ def add_ja_and_dates(sets, cards):
     for cid, cm in d["enlaces"].items():
         if cid in ids and not ids[cid]["variants"]:
             ids[cid]["variants"] = [(cm, "normal", None, None, None, None)]
+    # Cartas que solo existen en otro país (datos/cartas_otras.json): se apuntan en card_only para mostrarlas en «Otros»
+    o, by = json.load(open(os.path.join(base, "cartas_otras.json"), encoding="utf-8")), {s["set_id"]: s for s in sets}
+    for s in o["sets"]:
+        x = by.get(s["set_id"])
+        if x is None:
+            sets.append(dict(set_id=s["set_id"], region="asia", serie=s["serie"], serie_id=s["serie"], lang=s["lang"], name_es=None, name_en=s["name_en"],
+                             name_ja=None, release=s["release"], count=s["count"], cm_exp=s["cm_exp"], abbr=None, name_local=s["name_local"]))
+        else:   # TCGdex tiene el set, a veces sin nombre legible, fecha ni expansión
+            for a, b in (("name_en", "name_en"), ("release", "release"), ("cm_exp", "cm_exp"), ("count", "count")):
+                for y in sets:   # el mismo código puede venir en varios idiomas
+                    if y["set_id"] == s["set_id"]:
+                        y[a] = y.get(a) or s[b]
+    only = []
+    for c in o["cards"]:
+        cid = f'{c["set_id"]}-{c["local"]}'
+        only.append(cid)
+        if cid not in ids:
+            cards.append(dict(card_id=cid, set_id=c["set_id"], local=c["local"], name_es=None, name_en=c["name"], name_ja=None, rarity=None,
+                              dex=c["dex"], name_local=None, illustrator=c["illustrator"], ptype=c["ptype"], kind="Pokemon", image=None, sig=None,
+                              released=c.get("released"), variants=[(c["cm"], "normal", None, None, None, None)] if c.get("cm") else []))
     f, m = json.load(open(os.path.join(base, "promos_fechas.json"), encoding="utf-8")), 0
     lang = {}
     for s in sets:
@@ -376,7 +397,8 @@ def add_ja_and_dates(sets, cards):
             r = f[c["set_id"]].get(re.sub(r"^[A-Z]*0*(?=\d)", "", c["local"]))
             if r:
                 c["released"] = r; m += 1
-    print("Cartas japonesas añadidas:", n, "| promos con su fecha:", m)
+    print("Cartas japonesas añadidas:", n, "| exclusivas de otros países:", len(only), "| promos con su fecha:", m)
+    return only
 
 
 def main():
@@ -401,7 +423,8 @@ def main():
     xs = [x for x in xs if x["set_id"] not in have]   # en cuanto TCGdex lo tenga, manda TCGdex
     keep = {x["set_id"] for x in xs}
     sets += xs; cards += [c for c in xc if c["set_id"] in keep]
-    add_ja_and_dates(sets, cards)
+    only = add_ja_and_dates(sets, cards)
+    db.executemany("INSERT OR IGNORE INTO card_only VALUES (?)", [(x,) for x in only])
     db.executemany("INSERT OR IGNORE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                    [(s["set_id"], s["region"], s["serie"], s["name_es"], s["name_en"], s["name_ja"],
                      s["release"], s["count"], s["cm_exp"], s["lang"], s.get("name_local"), s.get("abbr")) for s in sets])

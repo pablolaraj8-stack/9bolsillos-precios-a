@@ -44,7 +44,10 @@ const LOGO_ERR = "var l=(this.dataset.fb||'').split('|').filter(Boolean);if(l.le
 // Enlace a Cardmarket: la carta en su ficha, filtrada por idioma (español en sets, japonés en lo asiático) y estado mínimo
 const CM_LANG = { int: 4, asia: 7 }, CM_COND = { MT: 1, NM: 2, EX: 3, GD: 4, LP: 5, PL: 6, PO: 7 };
 const cmCond = () => { try { return localStorage.getItem('cm_cond') || 'NM'; } catch (e) { return 'NM'; } };
-const cmFilter = (region, en) => `language=${en ? 1 : (CM_LANG[region] || 4)}&minCondition=${CM_COND[cmCond()] || 2}`;
+// Idioma de las cartas asiáticas que no son japonesas: código de 9B, nombre y número de idioma en Cardmarket (sin número: sin filtro)
+const ASIA = { ja: ['JP', 'japonés', 7], 'zh-cn': ['ZH', 'chino', 6], 'zh-tw': ['ZH', 'chino tradicional', 11], ko: ['KO', 'coreano', 10], id: ['ID', 'indonesio'], th: ['TH', 'tailandés'] };
+const asiaOf = id => { const r = id && q('SELECT s.lang FROM cards c JOIN sets s USING(set_id) WHERE card_id=?', [id])[0]; return (r && ASIA[r.lang]) || ASIA.ja; };
+const cmFilter = (region, en, id) => `${region === 'asia' && !asiaOf(id)[2] ? '' : `language=${en ? 1 : region === 'asia' ? asiaOf(id)[2] : (CM_LANG[region] || 4)}&`}minCondition=${CM_COND[cmCond()] || 2}`;
 // Cardmarket solo acepta sin sesión la dirección "bonita" de la carta (…/Singles/Set/Carta-V3-CRI116). 9B la aprende del Atajo.
 const toSafari = u => (/iPad|iPhone|iPod/.test(navigator.userAgent) ? u.replace(/^https:\/\//, 'x-safari-https://') : u);   // en iPhone, abrir en Safari (donde tienes la sesión), no en el navegador interno
 // Producto sellado: …/es/Pokemon/Products/<Categoría>/<Nombre> (dirección que Cardmarket abre sin sesión), solo ofertas en español
@@ -58,15 +61,15 @@ function cmSealedLink(x) {
 }
 function cmProductLink(cm, region, rev, en, cardId) {
   const saved = (COL.cmurl || {})[cm];
-  if (saved) return toSafari(`${saved}?${cmFilter(region, en)}${rev ? '&isReverseHolo=Y' : ''}`);
+  if (saved) return toSafari(`${saved}?${cmFilter(region, en, cardId)}${rev ? '&isReverseHolo=Y' : ''}`);
   // Dirección directa de la carta, montada como la forma Cardmarket: /Singles/<Set>/<Nombre>-V<n>-<CÓDIGO><número>
   const slug = cmSlug(cm, cardId);
-  if (slug) return toSafari(`https://www.cardmarket.com/es/Pokemon/Products/Singles/${slug}?${cmFilter(region, en)}${rev ? '&isReverseHolo=Y' : ''}`);
+  if (slug) return toSafari(`https://www.cardmarket.com/es/Pokemon/Products/Singles/${slug}?${cmFilter(region, en, cardId)}${rev ? '&isReverseHolo=Y' : ''}`);
   // Sin dirección directa: búsqueda por nombre dentro de su expansión (las fichas …?idProduct= piden iniciar sesión)
   let r = q('SELECT name, cm_expansion_id exp FROM cm_products WHERE cm_product_id = ?', [cm])[0];
   if (!r && HAS_EXTRA) r = q('SELECT name, cm_expansion_id exp FROM cm_extra WHERE cm_product_id = ?', [cm])[0];
   const nm = ((r || {}).name || '').replace(/\s*\[.*?\]\s*/g, ' ').trim();
-  return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=' + encodeURIComponent(nm || '') + (r && r.exp ? '&idExpansion=' + r.exp : '') + '&' + cmFilter(region, en));
+  return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=' + encodeURIComponent(nm || '') + (r && r.exp ? '&idExpansion=' + r.exp : '') + '&' + cmFilter(region, en, cardId));
 }
 function cmSlugify(t) {
   return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’`.]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -388,7 +391,7 @@ document.addEventListener('visibilitychange', () => {
 });
 function realSheet(a, back) {
   document.querySelectorAll('.rsheet').forEach(x => x.remove());
-  const cur = (COL.real || {})[realKey(a.cm, a.rev)], lg = a.lang === 'JP' ? 'japonés' : a.lang === 'EN' ? 'inglés' : 'español';
+  const cur = (COL.real || {})[realKey(a.cm, a.rev)], lg = a.lang === 'EN' ? 'inglés' : (Object.values(ASIA).find(x => x[0] === a.lang) || [])[1] || 'español';
   const d = document.createElement('div'); d.className = 'rsheet';
   d.innerHTML = `<div class="rsbox" role="dialog" aria-label="Precio real"><b style="font-size:18px">${back ? '¿Cuál era la oferta más baja?' : 'Precio real'}</b>
     <span class="muted">En ${lg}${a.rev ? ', reverse holo' : ''}, la más barata que has visto en Cardmarket.</span>
@@ -468,7 +471,7 @@ function markPatterns(vs) {
 const vLabel = v => [v.pattern ? (v.variant === 'reverse' ? 'Reverse ' : v.variant === 'holo' ? 'Holo ' : '') + v.pattern : v.variant === 'normal' ? 'Normal' : v.variant === 'reverse' ? 'Reverse holo' : v.variant === 'holo' ? 'Holo' : v.variant || 'Estándar',
   v.subtype, v.stamp].filter(Boolean).join(' · ');
 /* ---------- copias: idioma, estado y gradeo de cada ejemplar ---------- */
-const COPY_LANGS = ['ES', 'EN', 'JP', 'FR', 'DE', 'IT', 'PT', 'KO', 'ZH'];
+const COPY_LANGS = ['ES', 'EN', 'JP', 'FR', 'DE', 'IT', 'PT', 'KO', 'ZH', 'ID', 'TH'];
 const CONDS = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
 const GRADERS = ['PSA', 'BGS', 'CGC', 'PCA', 'GradingClub', 'Otra'];
 function copiesOf(id) {
@@ -1689,7 +1692,7 @@ function viewPokemon() {
   const fav = Object.keys(COL.pokes || {}).map(Number), tot = {};
   fav.forEach(d => { const r = dexCards(d, (COL.pokes[d] || {}).lang || 'es'); tot[d] = [r.filter(c => COL.cards[c.card_id]).length, r.length]; });
   const own = ownedByDex();
-  const item = d => { const t = tot[d], n = (own[d] || []).length; return `<a class="item" href="#/dex/${d}"><img class="pokeimg" loading="lazy" alt="" src="${dexPng(d)}" onerror="this.style.visibility='hidden'"><div class="col" style="flex:1;min-width:0"><b>${esc(dexName(d, ''))} ${t ? '<span class="up">★</span>' : ''}</b><span class="muted">Nº ${dexNo(d)}${t ? ' · ' + ((COL.pokes[d] || {}).lang === 'ja' ? 'Japonés' : (COL.pokes[d] || {}).lang === 'all' ? 'Todas' : 'Español') : n ? ` · tienes ${n}` : ''}</span>
+  const item = d => { const t = tot[d], n = (own[d] || []).length; return `<a class="item" href="#/dex/${d}"><img class="pokeimg" loading="lazy" alt="" src="${dexPng(d)}" onerror="this.style.visibility='hidden'"><div class="col" style="flex:1;min-width:0"><b>${esc(dexName(d, ''))} ${t ? '<span class="up">★</span>' : ''}</b><span class="muted">Nº ${dexNo(d)}${t ? ' · ' + ((COL.pokes[d] || {}).lang === 'ja' ? 'Japonés' : (COL.pokes[d] || {}).lang === 'all' ? 'Todas' : (COL.pokes[d] || {}).lang === 'otros' ? 'Otros' : 'Español') : n ? ` · tienes ${n}` : ''}</span>
     ${t && t[0] ? `<div class="bar thin" style="margin-top:4px"><div style="width:${t[0] / t[1] * 100}%"></div></div>` : ''}</div>${t ? `<span class="cnt ${t[0] ? 'has' : ''}">${t[0]}/${t[1]}</span>` : ''}</a>`; };
   $view.innerHTML = `<div class="stack"><div class="row">${backSets}<h1 style="flex:1">Por Pokémon</h1></div>${pokeTabs('#/pokemon')}
     ${fav.length ? `<div class="col"><h2>Mis colecciones</h2><div class="list">${fav.map(item).join('')}</div></div>` : '<div class="card muted">Entra en un Pokémon y pulsa «Seguir» para coleccionar todas sus cartas.</div>'}
@@ -1705,7 +1708,9 @@ function viewPokemon() {
 
 // Todas las cartas de un Pokémon: se coleccionan como un set y aquí se elige la de la Pokédex
 let dexLang = 'es', dexLangFor = 0;
-const dexLangCond = l => l === 'all' ? "s.lang IN ('es','ja')" : l === 'ja' ? "s.lang='ja'" : "s.lang='es'";
+// «Otros»: cartas que solo existen en China, Taiwán, Corea, Indonesia o Tailandia (tabla card_only)
+const hasOnly = () => (hasOnly.db === DB ? hasOnly.v : (hasOnly.db = DB, hasOnly.v = q("SELECT 1 x FROM sqlite_master WHERE name='card_only'").length > 0));
+const dexLangCond = l => l === 'all' ? `(s.lang IN ('es','ja')${hasOnly() ? ' OR c.card_id IN (SELECT card_id FROM card_only)' : ''})` : l === 'otros' ? (hasOnly() ? 'c.card_id IN (SELECT card_id FROM card_only)' : '0') : l === 'ja' ? "s.lang='ja'" : "s.lang='es'";
 function dexCards(id, lang) {
   const x = dexExtra().by[id] || [];
   return q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, ${RD()} release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
@@ -1716,6 +1721,7 @@ function viewDex(id) {
   const fav = (COL.pokes || {})[id];
   if (dexLangFor !== id) { dexLangFor = id; if (fav && fav.lang) dexLang = fav.lang; }
   MASTER = false;   // aquí cada carta cuenta una vez
+  const nOtros = dexCards(id, 'otros').length; if (dexLang === 'otros' && !nOtros) dexLang = 'es';
   const nm = dexName(id, ''), cards = dexCards(id, dexLang), vmap = variantsOf(cards.map(c => c.card_id));
   if (DEX_BACK) DEX_BACK = id;
   $view.innerHTML = `<div class="stack"><div class="row"><a href="${history.length > 1 ? 'javascript:history.back()' : '#/pokedex'}" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a>
@@ -1723,7 +1729,8 @@ function viewDex(id) {
       <button class="pill ${fav ? 'on' : ''}" id="fav" aria-pressed="${!!fav}">${fav ? '★ Siguiendo' : '☆ Seguir'}</button></div>
     <div class="card dexslot" id="dslot"></div>
     <div class="card col" style="gap:8px" id="ihead"></div>
-    <div class="tbrow">${seg('dl', [['es', 'Español'], ['ja', 'Japonés'], ['all', 'Todas']], dexLang)}<span></span></div>
+    <div class="tbrow">${seg('dl', [['es', 'Español'], ['ja', 'Japonés'], ...(nOtros ? [['otros', 'Otros']] : []), ['all', 'Todas']], dexLang)}<span></span></div>
+    ${dexLang === 'otros' ? '<p class="muted" style="margin:0">Cartas que solo existen en chino, coreano, indonesio o tailandés.</p>' : ''}
     ${browserControls('dex')}
     <div id="grid"></div>
     <div class="cardnav">${id > 1 ? `<a class="pill navb" href="#/dex/${id - 1}" data-dn>${ico('chev', 16, 'flip')}${esc(dexName(id - 1, ''))}</a>` : '<span></span>'}${id < DEX_N ? `<a class="pill navb" href="#/dex/${id + 1}" data-dn>${esc(dexName(id + 1, ''))}${ico('chev', 16)}</a>` : '<span></span>'}</div></div>`;
@@ -1740,7 +1747,7 @@ function viewDex(id) {
   $view.querySelectorAll('[data-dn]').forEach(a => a.onclick = ev => { ev.preventDefault(); location.replace(a.getAttribute('href')); });
   wireControls(() => viewDex(id));
   const draw = cardBrowser(`dex:${id}:${dexLang}`, cards, vmap, document.getElementById('grid'), document.getElementById('ihead'),
-    { kind: 'dex', sub: c => `${c.set_name} · ${c.local_id}${dexLang === 'all' && c.lang === 'ja' ? ' · JP' : ''}`, fav: { is: cid => dexPickOf(id) === cid, toggle: cid => { dexToggle(id, cid); slot(); } } });
+    { kind: 'dex', sub: c => `${c.set_name} · ${c.local_id}${(dexLang === 'all' && c.lang !== 'es') || dexLang === 'otros' ? ' · ' + (ASIA[c.lang] || ASIA.ja)[0] : ''}`, fav: { is: cid => dexPickOf(id) === cid, toggle: cid => { dexToggle(id, cid); slot(); } } });
   slot(); draw();
 }
 
@@ -1814,7 +1821,7 @@ function viewCard(cardId) {
     const uv = uniqVariants(vs).filter(Boolean), ok = ownedKeys(cardId, vs);
     const [pc, pv] = e ? cardCost(cardId, p) : [0, 0], profit = pc ? pv - pc : null;
     const en = isEn(cardId), canEn = c.region !== 'asia' && !!c.name_en;
-    const defLang = c.region === 'asia' ? 'JP' : en ? 'EN' : 'ES', lgCode = c.region === 'asia' ? 'JP' : en ? 'EN' : 'ES';
+    const defLang = c.region === 'asia' ? asiaOf(cardId)[0] : en ? 'EN' : 'ES', lgCode = c.region === 'asia' ? asiaOf(cardId)[0] : en ? 'EN' : 'ES';
     const cps = e ? copiesOf(cardId).map(x => Object.assign({ lang: defLang, cond: 'NM' }, x, { lang: x.lang || defLang, cond: x.cond || 'NM' })) : [];
     const sel_ = (name, i, opts, val, extra = '') => `<select data-cp="${i}" data-k="${name}" ${extra}>${opts.map(o => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
     $view.innerHTML = `<div class="stack cardpage">
@@ -1864,7 +1871,7 @@ function viewCard(cardId) {
       ${sel ? `<div class="card col" style="gap:12px"><b>Cardmarket${hol ? ' · reverse holo' : ''}</b><div class="kpis">
         <div><span>Mínimo</span><b>${eur(hol ? sel.low_holo : sel.low)}</b></div><div><span>Tendencia</span><b>${eur(hol ? sel.trend_holo : sel.trend)}</b></div>
         <div><span>Media 7 días</span><b>${eur(hol ? sel.avg7_holo : sel.avg7)}</b></div><div><span>Media 30 días</span><b>${eur(hol ? sel.avg30_holo : sel.avg30)}</b></div></div>
-        <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? 'japonés' : en ? 'inglés' : 'español'} y desde estado ${cmCond()}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
+        <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? asiaOf(cardId)[1] : en ? 'inglés' : 'español'} y desde estado ${cmCond()}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
       ${uv.length > 1 ? `<div class="card col" style="gap:8px"><b>Versiones para el máster set</b>${uv.map((v, i) => { const hv = (COL.hide || {})[cardId + '|' + vkey(v)]; return `<div class="row" style="min-height:40px;${hv ? 'opacity:.45' : ''}"><label class="row" style="flex:1;cursor:pointer"><input type="checkbox" data-mv="${i}" ${ok.has(vkey(v)) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#3DDC97"><span style="flex:1">${esc(v ? vLabel(v) : 'Estándar')}${v && v.notEs ? ' <span class="muted">(no sale en español)</span>' : ''}${v && v.stamp ? ' <span class="muted">(promo con sello, fuera del máster set)</span>' : ''}</span><b>${eur(vPrice(v))}</b></label><button class="pill" style="font-size:12px;min-height:34px" data-hv="${i}">${hv ? 'Mostrar' : 'No existe'}</button></div>`; }).join('')}</div>` : ''}
       <button class="pill" id="hidecard" style="align-self:flex-start;font-size:13px">${(COL.hide || {})[cardId] ? 'Volver a mostrar esta carta en el set' : 'Esta carta no existe en español: ocultarla del set'}</button>
       ${e ? `<div class="card col" style="gap:12px"><b>${sl ? 'A la venta' : 'Vender'}</b>
@@ -3296,7 +3303,7 @@ function viewSell() {
           <label class="f">Tu precio €<input type="number" step="0.01" min="0" value="${r.e.price ?? ''}" data-sp="${esc(r.id)}" style="width:100px"></label>
           <label class="f">Uds<input type="number" min="1" value="${r.e.qty || 1}" data-sqty="${esc(r.id)}" style="width:70px"></label>
           <label class="f">Estado<select data-sc="${esc(r.id)}">${COND.map(c => `<option ${c === r.e.cond ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-          <label class="f">Idioma<select data-sl="${esc(r.id)}">${['ES', 'EN', 'JP', 'FR', 'DE', 'IT', 'PT'].map(c => `<option ${c === r.e.lang ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
+          <label class="f">Idioma<select data-sl="${esc(r.id)}">${COPY_LANGS.map(c => `<option ${c === r.e.lang ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
         <div class="row" style="flex-wrap:wrap;margin-top:6px"><button class="pill" data-wall="${esc(r.id)}">Copiar texto para Wallapop</button><button class="pill" data-sold="${esc(r.id)}">Vendida</button><button class="pill" data-rm="${esc(r.id)}">Quitar</button></div></div></div>`).join('') || '<p class="muted">No tienes cartas a la venta. Abre una carta de tu colección y pulsa "Poner a la venta".</p>'}</div>
     <p class="muted">El CSV lleva nombre, set, número, rareza, versión, idioma, estado, cantidad y precio, y lo puedes abrir en Excel. Si me pasas un ejemplo del formato que pide Cardmarket para subir stock, lo adapto exactamente.</p></div>`;
   const upd = (attr, key, conv) => $view.querySelectorAll(`[${attr}]`).forEach(i => i.onchange = () => { const id = i.getAttribute(attr); COL.sell[id][key] = conv(i.value); saveCol(); viewSell(); });
@@ -3542,7 +3549,7 @@ function dupRows() {
 function dupToSell(r) {
   const s = COL.sell[r.id];
   if (s) s.qty = (s.qty || 1) + r.extra;
-  else COL.sell[r.id] = { qty: r.extra, price: r.sug != null ? Math.round(r.sug * 100) / 100 : null, cond: 'NM', lang: r.i.region === 'asia' ? 'JP' : 'ES', cm: r.v ? r.v.cm_product_id : null, variant: r.v ? r.v.variant : null };
+  else COL.sell[r.id] = { qty: r.extra, price: r.sug != null ? Math.round(r.sug * 100) / 100 : null, cond: 'NM', lang: r.i.region === 'asia' ? asiaOf(r.id)[0] : 'ES', cm: r.v ? r.v.cm_product_id : null, variant: r.v ? r.v.variant : null };
 }
 function dupSection() {
   const D = dupRows();

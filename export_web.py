@@ -121,6 +121,8 @@ try:
     _ja = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "cartas_ja.json"), encoding="utf-8"))
     for _c in _ja["cards"]:   # cartas japonesas que TCGdex no tiene
         if _c.get("img"): _imgs.setdefault(f'{_c["set_id"]}-{_c["local"]}', _c["img"])
+    for _c in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "cartas_otras.json"), encoding="utf-8"))["cards"]:   # exclusivas de otros países
+        if _c.get("img"): _imgs.setdefault(f'{_c["set_id"]}-{_c["local"]}', _c["img"])
     for _k, _u in _ja.get("fotos", {}).items():   # cartas que TCGdex tiene pero aún sin foto
         _imgs.setdefault(_k, _u)
 except Exception as e:
