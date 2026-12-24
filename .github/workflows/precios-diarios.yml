@@ -72,7 +72,8 @@ jobs:
         continue-on-error: true
         run: |
           curl -fsSL "https://pablolaraj8-stack.github.io/9bolsillos-precios-a/tiendas_hist.json" -o tiendas_hist_prev.json || echo '{}' > tiendas_hist_prev.json
-          python3 tiendas.py --db 9bolsillos.db --out tiendas.json --hist-prev tiendas_hist_prev.json --hist-out tiendas_hist.json || curl -fsSL "https://pablolaraj8-stack.github.io/9bolsillos-precios-a/tiendas.json" -o tiendas.json || true
+          cp tiendas_hist_prev.json tiendas_hist.json
+          timeout -k 10 420 python3 tiendas.py --db 9bolsillos.db --out tiendas.json --hist-prev tiendas_hist_prev.json --hist-out tiendas_hist.json || curl -fsSL "https://pablolaraj8-stack.github.io/9bolsillos-precios-a/tiendas.json" -o tiendas.json || true
           [ -s tiendas_hist.json ] || cp tiendas_hist_prev.json tiendas_hist.json
 
       - name: Fotos de las cartas que TCGdex no tiene (CollectHolo y pokemontcg.io)
