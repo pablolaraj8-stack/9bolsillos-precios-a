@@ -43,6 +43,8 @@
   {"set_id": "SPD-ja", "local": "007", "name_ja": "デオキシスVSTAR", "cm": 667501, "illustrator": "5ban Graphics", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/80/d6/ae/80d6aef39559ccfb9206603f01d3776b084c1b05a983e2ec10afd5743df02146.jpg"},
   {"set_id": "SVEM-ja", "local": "006", "name_ja": "デオキシス", "cm": 734225, "illustrator": "Saya Tsuruta", "dex": 386, "ptype": "Psychic", "img": "https://static.tcgcollector.com/content/images/cc/9a/16/cc9a16bf91b937d54de2584c65857313595b2d670ec1839338269f54767d13a7.jpg"}
  ],
+ "fechas_sets": {"ex8": "2005-02-14", "dp6": "2008-08-20"},
+ "ilustradores": {"PCG2-045": "Mitsuhiro Arita", "PCG2-046": "Mitsuhiro Arita", "PCG7-037": "Mitsuhiro Arita", "PCG7-047": "Kagemaru Himeno", "PCG7-035": "Kouki Saitou", "PCG7-022": "Masakazu Fukuda", "swshp-SWSH170": "Souichirou Gunjima", "swshp-SWSH266": "N-DESIGN Inc.", "swshp-SWSH267": "N-DESIGN Inc.", "swshp-SWSH268": "5ban Graphics"},
  "enlaces": {"bwp-BW82": 279908, "PCG2-045": 783579, "PCG2-046": 783581, "PCG7-037": 763500, "PCG7-047": 763510, "PCG7-035": 763498, "PCG7-022": 763485, "BW8a-025": 567868, "BW8a-053": 567897},
  "fotos": {
    "M4-031": "https://static.tcgcollector.com/content/images/b8/0e/2a/b80e2a34861df07b73750395f92cac95850ce5358567380e442cbd2039108c58.webp",

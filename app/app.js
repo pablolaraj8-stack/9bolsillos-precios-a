@@ -1708,7 +1708,7 @@ function viewPokemon() {
 }
 
 // Todas las cartas de un Pokémon: se coleccionan como un set y aquí se elige la de la Pokédex
-let dexLang = 'es', dexLangFor = 0;
+let dexLang = 'all', dexLangFor = 0;   // al abrir un Pokémon salen todas sus cartas
 // «Otros»: cartas que solo existen en China, Taiwán, Corea, Indonesia o Tailandia (tabla card_only)
 const hasOnly = () => (hasOnly.db === DB ? hasOnly.v : (hasOnly.db = DB, hasOnly.v = q("SELECT 1 x FROM sqlite_master WHERE name='card_only'").length > 0));
 const dexLangCond = l => l === 'all' ? `(s.lang IN ('es','ja')${hasOnly() ? ' OR c.card_id IN (SELECT card_id FROM card_only)' : ''})` : l === 'otros' ? (hasOnly() ? 'c.card_id IN (SELECT card_id FROM card_only)' : '0') : l === 'ja' ? "s.lang='ja'" : "s.lang='es'";
@@ -1722,7 +1722,7 @@ function viewDex(id) {
   const fav = (COL.pokes || {})[id];
   if (dexLangFor !== id) { dexLangFor = id; if (fav && fav.lang) dexLang = fav.lang; }
   MASTER = false;   // aquí cada carta cuenta una vez
-  const nOtros = dexCards(id, 'otros').length; if (dexLang === 'otros' && !nOtros) dexLang = 'es';
+  const nOtros = dexCards(id, 'otros').length; if (dexLang === 'otros' && !nOtros) dexLang = 'all';
   const nm = dexName(id, ''), cards = dexCards(id, dexLang), vmap = variantsOf(cards.map(c => c.card_id));
   if (DEX_BACK) DEX_BACK = id;
   $view.innerHTML = `<div class="stack"><div class="row"><a href="${history.length > 1 ? 'javascript:history.back()' : '#/pokedex'}" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a>
