@@ -56,11 +56,11 @@ function cmSealedLink(x) {
     : 'https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=' + encodeURIComponent(x.name || '');
   return toSafari(u);
 }
-function cmProductLink(cm, region, rev, en) {
+function cmProductLink(cm, region, rev, en, cardId) {
   const saved = (COL.cmurl || {})[cm];
   if (saved) return toSafari(`${saved}?${cmFilter(region, en)}${rev ? '&isReverseHolo=Y' : ''}`);
   // Dirección directa de la carta, montada como la forma Cardmarket: /Singles/<Set>/<Nombre>-V<n>-<CÓDIGO><número>
-  const slug = cmSlug(cm);
+  const slug = cmSlug(cm, cardId);
   if (slug) return toSafari(`https://www.cardmarket.com/es/Pokemon/Products/Singles/${slug}?${cmFilter(region, en)}${rev ? '&isReverseHolo=Y' : ''}`);
   // Sin dirección directa: búsqueda por nombre dentro de su expansión (las fichas …?idProduct= piden iniciar sesión)
   let r = q('SELECT name, cm_expansion_id exp FROM cm_products WHERE cm_product_id = ?', [cm])[0];
@@ -71,21 +71,43 @@ function cmProductLink(cm, region, rev, en) {
 function cmSlugify(t) {
   return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’`.]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
-function cmSlug(cm) {
+// Nombre del set y código de la carta tal como salen en las direcciones de Cardmarket, cuando no coinciden con los de TCGdex
+// (contrastados con direcciones reales de Cardmarket). s: set, c: código, v0: ese set no numera las versiones repetidas (-V1, -V2)
+const CM_SETS = {
+  base5: { c: 'TR', v0: 1 }, gym1: { c: 'GH', v0: 1 }, gym2: { c: 'GC', v0: 1 }, neo1: { c: 'NG', v0: 1 }, neo2: { c: 'NDI', v0: 1 }, neo3: { c: 'NR', v0: 1 }, neo4: { c: 'NDE', v0: 1 }, ecard1: { v0: 1 },
+  ex1: { s: 'EX-Ruby-Sapphire' }, ex2: { s: 'EX-Sandstorm' }, ex3: { s: 'EX-Dragon' }, ex4: { s: 'EX-Team-Magma-vs-Team-Aqua' }, ex5: { s: 'EX-Hidden-Legends' }, ex6: { s: 'EX-FireRed-LeafGreen', c: 'FL' },
+  ex7: { s: 'EX-Team-Rocket-Returns', c: 'TRR' }, ex8: { s: 'EX-Deoxys' }, ex9: { s: 'EX-Emerald' }, ex10: { s: 'EX-Unseen-Forces' }, ex11: { s: 'EX-Delta-Species' }, ex12: { s: 'EX-Legend-Maker' },
+  ex13: { s: 'EX-Holon-Phantoms' }, ex14: { s: 'EX-Crystal-Guardians' }, ex15: { s: 'EX-Dragon-Frontiers' }, ex16: { s: 'EX-Power-Keepers' },
+  pop1: { c: 'POP1' }, pop2: { c: 'POP2' }, pop3: { c: 'POP3' }, pop4: { c: 'POP4' }, pop5: { c: 'POP5' }, pop6: { c: 'POP6' }, pop7: { c: 'POP7' }, pop8: { c: 'POP8' }, pop9: { c: 'POP9' },
+  dp7: { c: 'STF' }, hgss1: { v0: 1 }, hgss2: { v0: 1 }, hgss3: { c: 'UD', v0: 1 }, hgss4: { c: 'TM', v0: 1 }, col1: { c: 'CL', v0: 1 },
+  sv10: { s: 'Destined-Rivals' }, 'swsh10.5': { s: 'Pokemon-GO' }, bwp: { c: 'BW' }, smp: { c: '' }, swshp: { c: '' },
+  'swsh9tg': { s: 'Brilliant-Stars', c: 'BRS' }, 'swsh10tg': { s: 'Astral-Radiance', c: 'ASR' }, 'swsh11tg': { s: 'Lost-Origin', c: 'LOR' }, 'swsh12tg': { s: 'Silver-Tempest', c: 'SIT' }, 'swsh12.5gg': { s: 'Crown-Zenith', c: 'CRZ' },
+  sma: { s: 'Hidden-Fates', c: 'HIF' },
+};
+// Desde Cielos Evolutivos, Cardmarket escribe el número con tres cifras (EVS094); TCGdex no siempre (94)
+const CM_PAD3 = new Set(['swsh7', 'swsh8', 'swsh9', 'swsh10', 'swsh10.5', 'swsh11', 'swsh12']);
+function cmSlug(cm, cardId) {
   try {
-    const r = q(`SELECT p.name, p.cm_expansion_id AS exp, c.local_id, s.name_en, s.abbr, s.region FROM cm_products p
+    const r = q(`SELECT p.name, p.cm_expansion_id AS exp, c.local_id, s.set_id, s.name_en, s.abbr, s.region FROM cm_products p
       JOIN card_variants v ON v.cm_product_id = p.cm_product_id JOIN cards c ON c.card_id = v.card_id JOIN sets s ON s.set_id = c.set_id
-      WHERE p.cm_product_id = ? AND s.cm_expansion_id = p.cm_expansion_id LIMIT 1`, [cm])[0];
-    if (!r || !r.abbr || !r.name_en || !r.local_id || r.region === 'asia') return null;   // japonesas: los nombres de set no cuadran, mejor búsqueda
-    const vers = q('SELECT cm_product_id FROM cm_products WHERE cm_expansion_id = ? AND name = ? ORDER BY cm_product_id', [r.exp, r.name]).map(x => x.cm_product_id);
-    const base = cmSlugify(r.name.replace(/\s*\[.*$/, ''));
+      WHERE p.cm_product_id = ? AND (s.cm_expansion_id = p.cm_expansion_id OR s.cm_expansion_id IS NULL OR s.set_id = 'swsh10.5') ORDER BY c.card_id = ? DESC LIMIT 1`, [cm, cardId || ''])[0];
+    if (!r || !r.local_id || r.region === 'asia') return null;   // japonesas: los nombres de set no cuadran, mejor búsqueda
+    const m = CM_SETS[r.set_id] || {}, set = m.s || cmSlugify(r.name_en), code = m.c != null ? m.c : r.abbr;
+    if (!set || code == null || /:/.test(code)) return null;
+    if (!m.s && !q('SELECT 1 x FROM sets WHERE set_id = ? AND cm_expansion_id IS NOT NULL', [r.set_id]).length) return null;   // set sin expansión propia: su nombre no es el de Cardmarket
+    const vers = m.v0 ? [] : q('SELECT cm_product_id FROM cm_products WHERE cm_expansion_id = ? AND name = ? ORDER BY cm_product_id', [r.exp, r.name]).map(x => x.cm_product_id);
+    // Se quitan solo los ataques del final: «Garchomp [C] LV.X [Healing Breath | Dragon Rush]» → Garchomp-C-LVX
+    const base = cmSlugify(r.name.replace(/\s*\[(?!(?:.{1,3}|Top|Bottom)\]$)[^\]]*\]\s*$/, ''));
     const v = vers.length > 1 ? `-V${vers.indexOf(cm) + 1}` : '';
-    return `${cmSlugify(r.name_en)}/${base}${v}-${r.abbr}${r.local_id}`;
+    let n = r.local_id;
+    if (CM_PAD3.has(r.set_id) && /^\d+$/.test(n)) n = n.padStart(3, '0');
+    if (r.set_id === 'col1') n = n.replace(/^SL(\d)$/, 'SL0$1');
+    return `${set}/${base}${v}-${code}${n}`;
   } catch (e) { return null; }  // base de datos antigua sin código de set
 }
 function cmLink(v, c) {
   const region = (c && c.region) || (c && c.card_id && (q('SELECT s.region FROM cards c JOIN sets s USING(set_id) WHERE card_id=?', [c.card_id])[0] || {}).region) || 'int';
-  if (v && v.cm_product_id) return cmProductLink(v.cm_product_id, region, isRevHolo(v), isEn(c && c.card_id));
+  if (v && v.cm_product_id) return cmProductLink(v.cm_product_id, region, isRevHolo(v), isEn(c && c.card_id), c && c.card_id);
   return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Singles?searchString=' + encodeURIComponent((c && (c.name_en || c.name)) || ''));
 }
 function cardImg(c, size, cls, alt) { return CUSTOM_IMG[c.card_id] ? `<img ${cls ? `class="${cls}"` : ''} alt="${esc(alt || '')}" src="${CUSTOM_IMG[c.card_id]}">` : imgTag(c.image_base, size, cls, alt || '', `data-cid="${esc(c.card_id)}" data-sz="${size}" onload="if(window.imgOk)imgOk(this)"`, (window.IMG_FB || {})[c.card_id] || '', isEn(c.card_id)); }
@@ -339,6 +361,8 @@ const PRICE_LABEL = () => PRICE_MODE === 'low' ? 'Oferta más baja en Cardmarket
 /* ---------- precio real: la oferta más baja que tú has visto en Cardmarket (Atajo «Precio a 9B») ---------- */
 const REAL_DAYS = 45;   // a partir de aquí se considera antiguo y se vuelve a la tendencia
 const realKey = (cm, rev) => cm + (rev ? '|r' : '');
+// Si Cardmarket/TCGdex no permiten separar dos cartas y comparten producto, el precio real se guarda por carta (cm@carta), no por producto
+const realCm = v => !v || !v.cm_product_id ? null : v.ambiguous && v.card_id ? v.cm_product_id + '@' + v.card_id : v.cm_product_id;
 const realOf = (cm, rev) => cm ? (COL.real || {})[realKey(cm, rev)] || null : null;
 const realAge = r => r ? Math.max(0, Math.round((Date.now() - new Date(r.d + 'T12:00:00')) / 864e5)) : null;
 const realFresh = r => r && realAge(r) <= REAL_DAYS;
@@ -403,7 +427,7 @@ function manualSheet(cardId, after) {
 function vPrice(v) { const p = vPriceCM(v); return p != null ? p : (v && v.card_id ? manualOf(v.card_id) : null); }
 function vPriceCM(v) {
   if (!v) return null;
-  { const r = realOf(v.cm_product_id, isRevHolo(v)); if (realFresh(r)) return r.p; }
+  { const r = realOf(realCm(v), isRevHolo(v)); if (realFresh(r)) return r.p; }
   if (isRevHolo(v)) return PRICE_MODE === 'low' ? (v.low_holo ?? v.trend_holo ?? v.avg30_holo ?? null) : (v.trend_holo ?? v.avg30_holo ?? v.low_holo ?? null);
   return PRICE_MODE === 'low' ? (v.low ?? v.trend ?? v.avg30 ?? null) : (v.trend ?? v.avg30 ?? v.low ?? null);
 }
@@ -1795,13 +1819,13 @@ function viewCard(cardId) {
         ${canEn ? `<div class="seg langseg" role="group" aria-label="Idioma de la carta"><button class="${en ? '' : 'on'}" data-clang="ES" aria-pressed="${!en}">🇪🇸 Español</button><button class="${en ? 'on' : ''}" data-clang="EN" aria-pressed="${en}">🇬🇧 Inglés</button></div>` : ''}
         <div class="big">${eur(p)}</div>${pcm == null ? (manualOf(cardId) != null
           ? `<span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
-          : `<span class="muted">Cardmarket no tiene precio para esta carta.</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`) : ''}${pcm == null ? '' : (() => { const r = sel && realOf(sel.cm_product_id, hol); return realFresh(r)
+          : `<span class="muted">Cardmarket no tiene precio para esta carta.</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`) : ''}${pcm == null ? '' : (() => { const r = sel && realOf(realCm(sel), hol); return realFresh(r)
           ? `<span class="realtag">✓ ${esc(realLabel(r))}${hol ? ' · reverse holo' : ''}</span>`
           : `<span class="muted">${PRICE_LABEL()}${hol ? ' (reverse holo)' : ''}${PRICE_MODE === 'low' || en ? ' · cualquier idioma' + (PRICE_MODE === 'low' ? ' y estado' : '') : ''}${r ? ` · tu precio real es antiguo (${ageTxt(realAge(r))})` : ''}</span>`; })()}
         ${sel && sel.ambiguous ? '<span class="down" style="font-size:13px">Ojo: este precio podría corresponder a otra versión de la carta.</span>' : ''}
         ${sel ? `<div class="actions"><a class="btn cmbtn" id="cmgo" target="_blank" rel="noopener" href="${cmLink(sel, c)}">Ver en Cardmarket ${ico('external', 17)}</a>
           <button class="iconbtn lg ${al ? 'wishon' : ''}" id="wishtg" aria-pressed="${!!al}" aria-label="${al ? 'Quitar de' : 'Añadir a'} tu lista de deseos">${ico('heart', 22)}</button></div>
-          ${sel.cm_product_id ? `<button class="linkbtn" id="realset" style="display:flex;align-items:center;gap:6px;font-size:13px">${ico('pencil', 14)} ${realFresh(realOf(sel.cm_product_id, hol)) ? 'Cambiar' : 'Poner'} precio real</button>` : ''}` : ''}
+          ${sel.cm_product_id ? `<button class="linkbtn" id="realset" style="display:flex;align-items:center;gap:6px;font-size:13px">${ico('pencil', 14)} ${realFresh(realOf(realCm(sel), hol)) ? 'Cambiar' : 'Poner'} precio real</button>` : ''}` : ''}
         ${vs.length > 1 ? `<label class="f" style="width:100%;max-width:340px;text-align:left">Versión<select id="vsel">${vs.map((v, i) => `<option value="${i}" ${v === sel ? 'selected' : ''}>${esc(vLabel(v))} — ${eur(vPrice(v))}</option>`).join('')}</select></label>` : `<span class="muted">${sel ? esc(vLabel(sel)) : 'Sin precio en Cardmarket'}</span>`}
         <div class="metarow">${c.illustrator ? `<a class="meta" href="#/illustrator/${encodeURIComponent(c.illustrator)}">${ico('brush', 16)}${esc(c.illustrator)}</a>` : ''}${albumPos ? `<span class="meta">${ico('binder', 16)}${albumPos.replace(/^📒 En tu archivador: /, '')}</span>` : ''}${dexIds.map(d => { const on = dexPickOf(d) === cardId, nm = dexName(d, ''); return `<a class="meta" href="#/dex/${d}">${ico('dex', 16)}${esc(nm)}</a><button class="meta dexb ${on ? 'on' : ''}" data-dexpick="${d}" aria-pressed="${on}">${on ? '★ En tu Pokédex' : '☆ Poner en mi Pokédex'}${dexIds.length > 1 ? ' · ' + esc(nm) : ''}</button>`; }).join('')}</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:center"><label class="pill" style="display:flex;align-items:center;cursor:pointer;font-size:13px">${CUSTOM_IMG[cardId] ? 'Cambiar foto' : 'Poner mi foto'}<input type="file" id="cimg" accept="image/*" hidden></label>
@@ -1856,8 +1880,8 @@ function viewCard(cardId) {
     $view.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { COL.hide ||= {}; const k = cardId + '|' + vkey(uv[+b.dataset.hv]); if (COL.hide[k]) delete COL.hide[k]; else COL.hide[k] = 1; saveCol(); viewCard(cardId); });
     const hc = document.getElementById('hidecard'); if (hc) hc.onclick = () => { COL.hide ||= {}; if (COL.hide[cardId]) delete COL.hide[cardId]; else COL.hide[cardId] = 1; saveCol(); toast(COL.hide[cardId] ? 'Oculta del set' : 'Visible de nuevo'); viewCard(cardId); };
     const ci = document.getElementById('cimg'); if (ci) ci.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { const u = await resizeImage(f); CUSTOM_IMG[cardId] = u; await idbPut('img:' + cardId, u); imgsDirty = true; saveCol(); toast('Imagen guardada'); draw(); } catch (e) { alert(e.message); } };
-    const rs = document.getElementById('realset'); if (rs) rs.onclick = () => askRealPrice(sel.cm_product_id, hol, lgCode, draw);
-    const cg = document.getElementById('cmgo'); if (cg && sel && sel.cm_product_id) cg.addEventListener('click', () => armAskReal(sel.cm_product_id, hol, lgCode));
+    const rs = document.getElementById('realset'); if (rs) rs.onclick = () => askRealPrice(realCm(sel), hol, lgCode, draw);
+    const cg = document.getElementById('cmgo'); if (cg && sel && sel.cm_product_id) cg.addEventListener('click', () => armAskReal(realCm(sel), hol, lgCode));
     const cu = document.getElementById('curl'); if (cu) cu.onclick = async () => { const u = prompt('Pega el enlace de una imagen de la carta (https://…)'); if (!u || !/^https:\/\//.test(u.trim())) return; CUSTOM_IMG[cardId] = u.trim(); await idbPut('img:' + cardId, u.trim()); imgsDirty = true; saveCol(); draw(); };
     const cd = document.getElementById('cdel'); if (cd) cd.onclick = async () => { delete CUSTOM_IMG[cardId]; await idbDel('img:' + cardId); imgsDirty = true; saveCol(); draw(); };
     const vsel = document.getElementById('vsel'); if (vsel) vsel.onchange = () => { sel = vs[+vsel.value]; if (COL.cards[cardId]) { COL.cards[cardId].cm = sel.cm_product_id; COL.cards[cardId].variant = sel.variant; saveCol(); } draw(); };
@@ -4112,7 +4136,24 @@ function route() {
     else viewHome();
   } catch (e) { console.error(e); $view.innerHTML = `<p class="down">Error: ${esc(e.message)}</p>`; }
 }
-function start() { $tabs.hidden = false; registerSw(); route(); sbInit().catch(e => console.warn('Sync:', e)); }
+// Cuando la base corrige a qué producto de Cardmarket corresponde una carta, lo guardado (cartas, deseos, ventas, compras) pasa al producto bueno
+function relinkCol() {
+  if (!DB) return false;
+  const A = COL.alerts || {}, M = COL.master || {}, S = COL.sell || {}, B = COL.purchases || [];
+  const ids = [...new Set([...Object.keys(COL.cards || {}), ...Object.keys(M), ...Object.keys(S), ...Object.values(A).map(a => a && a.card), ...B.map(p => p && p.card)].filter(Boolean))];
+  if (!ids.length) return false;
+  const vm = variantsOf(ids); let n = 0;
+  const to = (id, cm, variant) => { const vs = vm[id]; if (!cm || !vs || !vs.length || vs.some(v => v.cm_product_id === cm)) return null; return vs.find(v => (v.variant || '') === (variant || '')) || vs[0]; };
+  const fix = (id, e) => { const v = e && to(id, e.cm, e.variant); if (v) { e.cm = v.cm_product_id; e.variant = v.variant; n++; } return v; };
+  for (const [id, e] of Object.entries(COL.cards || {})) fix(id, e);
+  for (const [id, e] of Object.entries(S)) fix(id, e);
+  B.forEach(p => { if (p && p.card) fix(p.card, p); });
+  for (const [k, a] of Object.entries(A)) if (a && a.card && fix(a.card, a)) { const nk = a.cm + '|' + (a.variant || ''); delete A[k]; if (!A[nk]) A[nk] = a; }
+  for (const [id, m] of Object.entries(M)) for (const k of Object.keys(m || {})) { const [cm, variant] = k.split('|'), v = to(id, +cm, variant); if (v) { delete m[k]; m[vkey(v)] = 1; n++; } }
+  if (n) saveCol();
+  return n > 0;
+}
+function start() { $tabs.hidden = false; registerSw(); try { relinkCol(); } catch (e) { console.warn('Reenlazar:', e); } route(); sbInit().then(() => { if (relinkCol()) route(); }).catch(e => console.warn('Sync:', e)); }
 window.addEventListener('hashchange', route);
 
 // Descarga automática cuando la app está publicada en internet (GitHub Pages)

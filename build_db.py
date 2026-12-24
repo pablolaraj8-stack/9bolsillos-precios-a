@@ -8,6 +8,7 @@ Uso:
       --singles products_singles_6.json --sealed products_nonsingles_6.json \
       --prices price_guide_6.json --out 9bolsillos.db
 """
+import unicodedata
 import argparse, json, os, re, sqlite3, sys
 
 IMG = "https://assets.tcgdex.net/{lang}/{serie}/{set}/{local}"  # + "/high.webp" o "/low.webp"
@@ -17,7 +18,9 @@ def lang_block(txt, key):
     m = re.search(r"\n\t" + key + r":\s*\{(.*?)\n\t\}", txt, re.S)
     if not m:
         return {}
-    return dict(re.findall(r"['\"]?([a-z]{2}(?:-[a-z]{2})?)['\"]?\s*:\s*['\"]((?:[^'\"\\]|\\.)*)['\"]", m.group(1)))
+    # La comilla de cierre es la misma que abre: así «Team Magma's Camerupt» no se queda en «Team Magma»
+    return {k: re.sub(r"\\(['\"])", r"\1", v) for k, _, v in
+            re.findall(r"['\"]?([a-z]{2}(?:-[a-z]{2})?)['\"]?\s*:\s*(['\"])((?:(?!\2)[^\\]|\\.)*)\2", m.group(1))}
 
 
 def first(rx, txt):
@@ -117,7 +120,7 @@ def load_tcgdex(root):
 
 def attack_sig(ct):
     """Nombre en inglés + ataques/habilidades: identifica una ilustración entre idiomas."""
-    names = [m.group(1) for m in re.finditer(r"name:\s*\{[^}]*?\ben:\s*['\"]((?:[^'\"\\]|\\.)*)['\"]", ct, re.S)]
+    names = [re.sub(r"\\(['\"])", r"\1", m.group(2)) for m in re.finditer(r"name:\s*\{[^}]*?\ben:\s*(['\"])((?:(?!\1)[^\\]|\\.)*)\1", ct, re.S)]
     if not names:
         return None
     return (names[0].lower(), tuple(sorted(a.lower() for a in names[1:])))
@@ -128,6 +131,117 @@ def cm_sig(name):
     if not m:
         return None
     return (m.group(1).strip().lower(), tuple(sorted(x.strip().lower() for x in m.group(2).split("|") if x.strip())))
+
+
+def _norm(s):
+    s = unicodedata.normalize("NFKD", (s or "").lower().replace("♂", " m ").replace("♀", " f "))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch)).replace("'", "").replace("’", "")
+    return re.sub(r"[^a-z0-9α-ω]+", " ", s).strip()
+
+
+def _norm_name(s):
+    """Nombre comparable entre TCGdex y Cardmarket (sin nivel, «Delta Species», etc.)."""
+    s = re.sub(r"\s*\[(?!.*\|)[a-z0-9 ]{1,3}\]", lambda m: " " + m.group(0).strip(" []"), s or "", flags=re.I)
+    s = re.sub(r"\bLv\.\s*\d+", " ", s, flags=re.I)
+    s = _norm(s.replace("Delta Species", " ").replace("delta species", " ").replace("δ", " ").replace("★", " gold star ").replace("☆", " gold star "))
+    s = re.sub(r"(?<!gold )\bstar$", "gold star", s)
+    return re.sub(r"\b([mf]) \1\b", r"\1", s)
+
+
+def fix_shared_products(cards, sets, products):
+    """TCGdex pone a veces el mismo producto de Cardmarket a varias cartas del set (p. ej. los Deoxys 16, 17, 18, 98 y 99),
+    y entonces comparten precio y enlace. Aquí se busca el producto propio de cada una por nombre + ataques dentro de su expansión.
+    Si no hay forma segura de saberlo y el producto es claramente de otra carta, se quita: mejor sin precio que con el de otra."""
+    prod, by_exp = {}, {}
+    for p in products:
+        p = dict(p, name=re.sub(r"\s*\[(Top|Bottom)\]", "", p["name"]).replace("Unown [!]", "Unown [exc]").replace("Unown [?]", "Unown [int]"))
+        m = re.match(r"^(.*?)\s*\[(?!exc\]|int\])(?=[^\]]*(?:\||[a-z]{3}))(.*)\]\s*$", p["name"])
+        nm, at = (m.group(1), m.group(2)) if m else (p["name"], "")
+        x = (_norm_name(nm), frozenset(_norm(a) for a in at.split("|") if _norm(a) and _norm(a) != "prime"))
+        prod[p["idProduct"]] = (p["idExpansion"], *x)
+        by_exp.setdefault(p["idExpansion"], []).append((p["idProduct"], *x))
+    # (los Neo tienen el mismo código en la edición japonesa: manda el primero, el internacional, igual que en la base)
+    region, cm_exp = {}, {}
+    for s in sets:
+        region.setdefault(s["set_id"], s["region"]); cm_exp.setdefault(s["set_id"], s["cm_exp"])
+    owners, by_set = {}, {}
+    for c in cards:
+        for v in c["variants"]:
+            owners.setdefault(v[0], set()).add(c["card_id"])
+        if region.get(c["set_id"]) == "int":
+            by_set.setdefault(c["set_id"], []).append(c)
+    num = lambda c: (int(re.sub(r"\D", "", c["local"]) or 0), c["local"])
+    fixed = dropped = 0
+    for sid, cs in by_set.items():
+        exp = cm_exp.get(sid)
+        if not exp:   # el set no dice su expansión: la de la mayoría de sus cartas
+            n = {}
+            for c in cs:
+                for e in {prod[v[0]][0] for v in c["variants"] if v[0] in prod}:
+                    n[e] = n.get(e, 0) + 1
+            exp = max(n, key=n.get) if n else None
+        if not exp:
+            continue
+        key = {}
+        for c in cs:
+            s = c.get("sig")
+            nm = c["name_en"] or (s[0] if s else "")
+            if nm == "Unown" and re.fullmatch(r"[A-Z!?]", c["local"]):   # la colección Unown se numera con la propia letra
+                nm += {"!": " exc", "?": " int"}.get(c["local"], " " + c["local"])
+            key[c["card_id"]] = (_norm_name(nm), frozenset(_norm(a) for a in s[1] if _norm(a)) if s else frozenset())
+        other = lambda c, cm: cm in prod and key[c["card_id"]][0] and (prod[cm][1] != key[c["card_id"]][0] or
+            (prod[cm][2] and key[c["card_id"]][1] and not prod[cm][2] & key[c["card_id"]][1]))
+        cand = {}
+        for c in cs:
+            nm, at = key[c["card_id"]]
+            same = [x for x in by_exp.get(exp, []) if x[1] == nm]
+            cand[c["card_id"]] = sorted(x[0] for x in same if x[2] == at) or (sorted(x[0] for x in same if x[2] & at or not x[2]) if at else [])
+        # Un producto que cuadra exactamente con otra carta no sirve para las que solo cuadran a medias
+        exact = {x: k for k, l in cand.items() for x in l if x in prod and prod[x][2] == key[k][1]}
+        for k, l in cand.items():
+            if l and prod[l[0]][2] != key[k][1]:
+                cand[k] = [x for x in l if x not in exact]
+        # Cartas a revisar: comparten producto, o el suyo tiene otros ataques y hay uno que cuadra exactamente
+        todo = [c for c in cs if any(len(owners[v[0]]) > 1 for v in c["variants"])
+                or (c["variants"] and cand[c["card_id"]] and all(other(c, v[0]) for v in c["variants"]))]
+        todo_ids = {c["card_id"] for c in todo}
+        groups = {}
+        for c in cs:
+            groups.setdefault(tuple(cand[c["card_id"]]) or c["card_id"], []).append(c)
+        for ids, g in groups.items():
+            if not any(c["card_id"] in todo_ids for c in g):
+                continue
+            g.sort(key=num)
+            pick = {}
+            if isinstance(ids, tuple):
+                solo = {c["card_id"]: [v[0] for v in c["variants"] if owners[v[0]] == {c["card_id"]} and v[0] in ids] for c in g}
+                taken = {x for l in solo.values() for x in l}
+                rest = [c for c in g if c["card_id"] in todo_ids and not solo[c["card_id"]]]
+                free = [x for x in ids if x not in taken]
+                if len(g) == 1:   # única carta con ese nombre y ataques: el que ya tenía si es suyo, o el original
+                    c = g[0]
+                    pick[c["card_id"]] = next((v[0] for v in c["variants"] if v[0] in ids), ids[0])
+                elif len(free) >= len(rest):   # varias iguales (holo / no holo, normal / full art): mismo orden que la numeración
+                    pick = {c["card_id"]: x for c, x in zip(rest, free)}
+            for c in g:
+                if c["card_id"] not in todo_ids:
+                    continue
+                own = solo.get(c["card_id"]) if isinstance(ids, tuple) else None
+                new, out = pick.get(c["card_id"]) or (own[0] if own else None), []
+                for v in c["variants"]:
+                    if len(owners[v[0]]) == 1 and not (new and other(c, v[0])):
+                        out.append(v)
+                    elif new:
+                        fixed += v[0] != new
+                        out.append((new, *v[1:]))
+                    elif other(c, v[0]):
+                        dropped += 1
+                    else:
+                        out.append(v)
+                out = list(dict.fromkeys(out))
+                typed = {v[0] for v in out if v[1]}   # la entrada genérica sobra si ese producto ya sale con su tipo
+                c["variants"] = [v for v in out if v[1] or v[0] not in typed]
+    print(f"Productos de Cardmarket corregidos: {fixed} variantes | quitados por ser de otra carta: {dropped}")
 
 
 SCHEMA = """
@@ -293,6 +407,10 @@ def main():
         if d: fills.append((d, cid))
     db.executemany("UPDATE cards SET dex_id=? WHERE card_id=?", fills)
     print(f"Nº de Pokédex completado en {len(fills)} cartas")
+
+    seen_ids = set()
+    cards = [c for c in cards if not (c["card_id"] in seen_ids or seen_ids.add(c["card_id"]))]   # repetidas (Neo japonés): la base ya se queda con la primera
+    fix_shared_products(cards, sets, json.load(open(a.singles, encoding="utf-8"))["products"])
 
     # Variantes: un mismo id de Cardmarket asignado a varias cartas distintas = ambiguo
     owners = {}

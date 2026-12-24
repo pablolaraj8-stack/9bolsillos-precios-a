@@ -44,7 +44,9 @@ def valor_como_la_app(d, db, manual):
         cm, rev = e.get('cm'), 'rev' in (e.get('variant') or '').lower()
         p = None
         if cm:
-            p = precio_real(d, cm, rev, hoy)
+            p = precio_real(d, f'{cm}@{cid}', rev, hoy)   # producto compartido por varias cartas: precio guardado por carta
+            if p is None:
+                p = precio_real(d, cm, rev, hoy)
             if p is None:
                 p = precio_actual(db, cm, rev)
         if p is None:
