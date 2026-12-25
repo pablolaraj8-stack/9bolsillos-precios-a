@@ -1851,8 +1851,7 @@ function viewCard(cardId) {
       <div class="row"><a href="#/set/${encodeURIComponent(c.set_id)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}${c.rarity && c.rarity !== 'None' ? ' · ' + esc(c.rarity) : ''}</span></div>
       <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoStyle(c, sel)}" data-box="${artBox(c.set_date)}" `)}
         <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${en && c.name_es && c.name_es !== c.name ? `<span class="muted">${esc(c.name_es)}</span>` : !en && c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
-        ${other ? `<div class="seg langseg" role="group" aria-label="Idioma de la carta"><button class="${en ? '' : 'on'}" data-clang="es" aria-pressed="${!en}">🇪🇸 Español</button><button class="${en ? 'on' : ''}" data-clang="en" aria-pressed="${en}">🇬🇧 Inglés</button></div>` : ''}
-        <span class="muted">${other ? '' : LANG_TAG[c.lang] ? LANG_TAG[c.lang][1] + ' ' + LANG_TAG[c.lang][2] + ' · ' : ''}${c.set_date ? 'Salió ' + (/^\d{4}-\d\d-\d\d$/.test(c.set_date) ? 'el ' : 'en ') + relDate(c.set_date, true) : 'Fecha de salida desconocida'}</span>
+        <span class="muted">${LANG_TAG[c.lang] ? LANG_TAG[c.lang][1] + ' ' + LANG_TAG[c.lang][2] + ' · ' : ''}${c.set_date ? 'Salió ' + (/^\d{4}-\d\d-\d\d$/.test(c.set_date) ? 'el ' : 'en ') + relDate(c.set_date, true) : 'Fecha de salida desconocida'}</span>
         <div class="big">${eur(p)}</div>${pcm == null ? (manualOf(cardId) != null
           ? `<span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
           : `<span class="muted">Cardmarket no tiene precio para esta carta.</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`) : ''}${pcm == null ? '' : (() => { const r = sel && realOf(realCm(sel), hol); return realFresh(r)
@@ -1870,7 +1869,7 @@ function viewCard(cardId) {
       <div class="card col" style="gap:12px"><b>${e ? 'En tu colección' : 'No la tienes'}</b>
         ${e ? `<span class="muted">Tus copias (${cps.length}). Si una está gradeada, pon su valor: la app no tiene precios de cartas gradeadas.</span>
           <div class="col" style="gap:10px">${cps.map((x, i) => `<div class="copy"><b class="muted" style="min-width:22px">#${i + 1}</b>
-            <label class="f">Idioma${sel_('lang', i, COPY_LANGS, x.lang)}</label>
+            ${x.lang !== defLang ? `<label class="f">Idioma${sel_('lang', i, COPY_LANGS, x.lang)}</label>` : ''}
             <label class="f">Estado${sel_('cond', i, CONDS, x.cond, x.grader ? 'disabled' : '')}</label>
             <label class="f">Gradeo${sel_('grader', i, ['No'].concat(GRADERS), x.grader || 'No')}</label>
             ${x.grader ? `<label class="f">Nota<input type="text" data-cp="${i}" data-k="grade" value="${esc(x.grade || '')}" placeholder="10" style="width:64px"></label>
@@ -1880,7 +1879,7 @@ function viewCard(cardId) {
             <div class="cpthumbs" data-cpt="${esc(x.pid || '')}"></div></div>`).join('')}</div>
           ${e.added ? `<span class="muted">La tienes desde el ${esc(e.added.split('-').reverse().join('/'))}</span>` : ''}
           ${profit != null ? `<span class="${profit >= 0 ? 'up' : 'down'}" style="font-weight:700">${profit >= 0 ? '+' : '−'}${eur(Math.abs(profit))} (${pct(profit / pc * 100)}) sobre lo que pagaste</span>` : ''}
-          <div class="row" style="flex-wrap:wrap"><button class="btn sec" id="cpadd">＋ Añadir copia</button><button class="btn" id="save">Guardar</button><button class="btn warn" id="del">Quitar de la colección</button></div>${other ? `<button class="pill" id="mvlang" style="align-self:flex-start;font-size:13px">La mía es ${en ? 'española: pasarla a español' : 'inglesa: pasarla a inglés'}</button>` : ''}`
+          <div class="row" style="flex-wrap:wrap"><button class="btn sec" id="cpadd">＋ Añadir copia</button><button class="btn" id="save">Guardar</button><button class="btn warn" id="del">Quitar de la colección</button></div>`
         : `<button class="btn" id="add">＋ La tengo</button>`}</div>
       ${sel ? `<div class="card col" style="gap:12px"><b>${al ? '♥ En tu lista de deseos' : 'Lista de deseos'}</b>
         <label class="f" for="tg">Precio objetivo (opcional): te avisa si esta versión baja de</label>
@@ -1896,14 +1895,13 @@ function viewCard(cardId) {
         <div><span>Media 7 días</span><b>${eur(hol ? sel.avg7_holo : sel.avg7)}</b></div><div><span>Media 30 días</span><b>${eur(hol ? sel.avg30_holo : sel.avg30)}</b></div></div>
         <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? asiaOf(cardId)[1] : en ? 'inglés' : 'español'} y desde estado ${cmCond()}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
       ${uv.length > 1 ? `<div class="card col" style="gap:8px"><b>Versiones para el máster set</b>${uv.map((v, i) => { const hv = (COL.hide || {})[cardId + '|' + vkey(v)]; return `<div class="row" style="min-height:40px;${hv ? 'opacity:.45' : ''}"><label class="row" style="flex:1;cursor:pointer"><input type="checkbox" data-mv="${i}" ${ok.has(vkey(v)) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#3DDC97"><span style="flex:1">${esc(v ? vLabel(v) : 'Estándar')}${v && v.notEs ? ' <span class="muted">(no sale en español)</span>' : ''}${v && v.stamp ? ' <span class="muted">(promo con sello, fuera del máster set)</span>' : ''}</span><b>${eur(vPrice(v))}</b></label><button class="pill" style="font-size:12px;min-height:34px" data-hv="${i}">${hv ? 'Mostrar' : 'No existe'}</button></div>`; }).join('')}</div>` : ''}
+      ${e && other ? `<button class="pill" id="mvlang" style="align-self:flex-start;font-size:13px">La mía es ${en ? 'española: pasarla a español' : 'inglesa: pasarla a inglés'}</button>` : ''}
       <button class="pill" id="hidecard" style="align-self:flex-start;font-size:13px">${(COL.hide || {})[cardId] ? 'Volver a mostrar esta carta en el set' : 'Ocultar esta carta del set'}</button>
       ${e ? `<div class="card col" style="gap:12px"><b>${sl ? 'A la venta' : 'Vender'}</b>
         ${sl ? `<span class="muted">Pides ${eur(sl.price)} · ${esc(sl.cond)} · ${esc(sl.lang)} · ${sl.qty} ud.</span><div class="row"><a class="btn sec" style="display:flex;align-items:center" href="#/sell">Ver lista de venta</a><button class="btn warn" id="unsell">Quitar de venta</button></div>`
         : `<span class="muted">Precio sugerido: ${eur(p)} (tendencia) · mínimo actual ${eur(hol ? sel && sel.low_holo : sel && sel.low)}</span><button class="btn sec" id="sell">Poner a la venta</button>`}</div>` : ''}
       </div></details>
     </div>`;
-    // Español / inglés: son dos cartas distintas; el botón lleva a la otra
-    $view.querySelectorAll('[data-clang]').forEach(b => b.onclick = () => { if ((b.dataset.clang === 'en') !== en) location.replace('#/card/' + encodeURIComponent(other)); });
     { const mv = document.getElementById('mvlang'); if (mv) mv.onclick = () => { moveCard(cardId, other); saveMoved(); toast(en ? 'Pasada a español' : 'Pasada a inglés'); location.replace('#/card/' + encodeURIComponent(other)); }; }
     $view.querySelectorAll('[data-dexpick]').forEach(b => b.onclick = () => { dexToggle(+b.dataset.dexpick, cardId); draw(); });
     { const cmo = document.getElementById('cardmore'); if (cmo) cmo.ontoggle = () => lsSet('cardmore', cmo.open ? '1' : '0'); }
