@@ -28,25 +28,56 @@ def first(rx, txt):
     return m.group(1) if m else None
 
 
-def parse_variants(txt):
+def parse_variants(txt, set_id=None):
     """Devuelve [(cardmarket_id, tipo, subtipo, sello, foil, idiomas)] de un archivo de carta."""
-    out = []
-    m = re.search(r"\n\tvariants:\s*\[(.*?)\n\t\]", txt, re.S)
-    if m:
-        for item in re.findall(r"\{(.*?)\n\t\t\}", m.group(1), re.S):
-            cm = first(r"cardmarket:\s*(\d+)", item)
-            if cm:
-                stamp = re.findall(r"['\"]([^'\"]+)['\"]", first(r"stamp:\s*\[([^\]]*)\]", item) or "")
-                langs = re.findall(r"['\"]([^'\"]+)['\"]", first(r"languages:\s*\[([^\]]*)\]", item) or "")
-                out.append((int(cm), first(r"type:\s*['\"]([^'\"]+)", item),
-                            first(r"subtype:\s*['\"]([^'\"]+)", item), ",".join(stamp) or None,
-                            first(r"foil:\s*['\"]([^'\"]+)", item), ",".join(langs) or None))
     top = re.search(r"\n\tthirdParty:\s*\{([^}]*)\}", txt, re.S)
-    if top:
-        cm = first(r"cardmarket:\s*(\d+)", top.group(1))
-        if cm and int(cm) not in [v[0] for v in out]:
-            out.append((int(cm), None, None, None, None, None))
+    cm_top = first(r"cardmarket:\s*(\d+)", top.group(1)) if top else None
+    items = []
+    m = re.search(r"\n\tvariants:\s*\[(.*?)\n\t\]", txt, re.S)
+    for item in re.findall(r"\{(.*?)\n\t\t\}", m.group(1), re.S) if m else []:
+        stamp = re.findall(r"['\"]([^'\"]+)['\"]", first(r"stamp:\s*\[([^\]]*)\]", item) or "")
+        if first(r"size:\s*['\"]([^'\"]+)", item) == "jumbo":   # tamaño gigante: no es la carta normal
+            stamp.append("jumbo")
+        langs = re.findall(r"['\"]([^'\"]+)['\"]", first(r"languages:\s*\[([^\]]*)\]", item) or "")
+        items.append([first(r"cardmarket:\s*(\d+)", item), first(r"type:\s*['\"]([^'\"]+)", item),
+                      first(r"subtype:\s*['\"]([^'\"]+)", item), ",".join(stamp) or None,
+                      first(r"foil:\s*['\"]([^'\"]+)", item), ",".join(langs) or None])
+    # De EX Team Rocket Returns a EX Power Keepers la reverse lleva el logo del set impreso: es la reverse de siempre, no un sello promocional
+    if re.fullmatch(r"ex(7|8|9|1[0-6])", set_id or "") and not any(v[1] == "reverse" and not v[3] for v in items):
+        for v in items:
+            if v[3] == "set-logo":
+                v[1], v[3] = "reverse", None
+                break
+    # Una versión sin id propio está en el mismo producto de Cardmarket que la carta (normal y reverse comparten página)
+    plain = [v for v in items if v[0] and not v[2] and not v[3] and not v[4]]
+    shared = cm_top or (sorted(plain, key=lambda v: v[1] == "reverse")[0][0] if plain else None)
+    out = []
+    for v in items:
+        if not v[0] and shared and not v[2] and not v[3] and not v[4]:
+            v[0] = shared
+        if v[0]:
+            out.append((int(v[0]), *v[1:]))
+    if cm_top and int(cm_top) not in [v[0] for v in out]:
+        out.append((int(cm_top), None, None, None, None, None))
+    out.sort(key=lambda v: (bool(v[3] or v[2] or v[4]), v[1] == "reverse"))   # primero la versión básica
     return out
+
+
+def fill_versions(cards):
+    """Cartas para las que TCGdex no dice en qué versiones salieron (sobre todo XY y Sol y Luna): se completan con datos/versiones.json,
+    sacado de las versiones que vende TCGplayer y de la rareza oficial de cada carta."""
+    d = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "versiones.json"), encoding="utf-8"))
+    kinds, n = {"n": "normal", "h": "holo", "r": "reverse"}, 0
+    for c in cards:
+        k = d.get(c["set_id"], {}).get(c["local"])
+        if not k:
+            continue
+        have = {v[1] for v in c["variants"] if v[1] and not v[3]}
+        gen = next((v for v in c["variants"] if not v[1]), None)
+        if gen:   # entrada genérica (sin tipo): se cambia por sus versiones reales
+            c["variants"] = [(gen[0], kinds[x], *gen[2:]) for x in k if kinds[x] not in have] + [v for v in c["variants"] if v[1]]
+            n += 1
+    print(f"Versiones (normal / holo / reverse) completadas en {n} cartas")
 
 
 def load_tcgdex(root):
@@ -113,7 +144,7 @@ def load_tcgdex(root):
                                       ptype=first(r"\n\ttypes:\s*\[\s*['\"]([^'\"]+)", ct),
                                       kind=first(r"\n\ttrainerType:\s*['\"]([^'\"]+)", ct) or first(r"\n\tcategory:\s*['\"]([^'\"]+)", ct),
                                       image=IMG.format(lang=img_lang, serie=serie_id, set=set_id, local=local),
-                                      variants=parse_variants(ct),
+                                      variants=parse_variants(ct, set_id),
                                       sig=attack_sig(ct) if region == "int" else None))
     return sets, cards
 
@@ -357,7 +388,7 @@ def load_extra(path, singles_path):
                               name_es=c.get("name_es"), name_en=c.get("name_en"), name_ja=None, rarity=c.get("rarity"),
                               dex=c.get("dex"), name_local=c.get("name_es"), illustrator=c.get("illustrator"), ptype=c.get("ptype"),
                               kind=c.get("kind"), image=c.get("image"), sig=None, same_as=c.get("same_as"),
-                              variants=[(m[0], "normal", None, None, None, None)] if len(m) == 1 else []))
+                              variants=[(m[0], None, None, None, None, None)] if len(m) == 1 else []))
     print("Sets extra:", len(sets), "| cartas:", len(cards), "| enlazadas con Cardmarket:", sum(1 for c in cards if c["variants"]))
     return sets, cards
 
@@ -379,7 +410,7 @@ def add_ja_and_dates(sets, cards):
             continue
         cards.append(dict(card_id=cid, set_id=c["set_id"], local=c["local"], name_es=None, name_en=None, name_ja=c["name_ja"], rarity=None,
                           dex=c["dex"], name_local=c["name_ja"], illustrator=c["illustrator"], ptype=c["ptype"], kind="Pokemon", image=None, sig=None,
-                          released=c.get("released"), variants=[(c["cm"], "normal", None, None, None, None)]))
+                          released=c.get("released"), variants=[(c["cm"], None, None, None, None, None)]))
         n += 1
     for s in sets:   # fechas de TCGdex equivocadas o solo con el mes; comprobadas en Bulbapedia y TCG Collector
         s["release"] = d["fechas_sets"].get(s["set_id"], s["release"])
@@ -388,7 +419,7 @@ def add_ja_and_dates(sets, cards):
             ids[cid]["illustrator"] = ids[cid]["illustrator"] or who
     for cid, cm in d["enlaces"].items():
         if cid in ids and not ids[cid]["variants"]:
-            ids[cid]["variants"] = [(cm, "normal", None, None, None, None)]
+            ids[cid]["variants"] = [(cm, None, None, None, None, None)]
     f, m = json.load(open(os.path.join(base, "promos_fechas.json"), encoding="utf-8")), 0
     lang = {}
     for s in sets:
@@ -495,6 +526,7 @@ def main():
     seen_ids = set()
     cards = [c for c in cards if not (c["card_id"] in seen_ids or seen_ids.add(c["card_id"]))]   # repetidas (Neo japonés): la base ya se queda con la primera
     swap_call_of_legends(cards)
+    fill_versions([c for c in cards if c.get("sig") is not None])
     fix_shared_products(cards, sets, json.load(open(a.singles, encoding="utf-8"))["products"])
 
     # Variantes: un mismo id de Cardmarket asignado a varias cartas distintas = ambiguo

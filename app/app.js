@@ -447,9 +447,9 @@ function manualSheet(cardId, after) {
   const del = d.querySelector('#mpdel'); if (del) del.onclick = () => put(null);
   try { inp.focus(); } catch (e) {}
 }
-function vPrice(v) { const p = vPriceCM(v); return p != null ? p : (v && v.card_id ? manualOf(v.card_id) : null); }
+function vPrice(v) { if (v && v.noPrice) return null; const p = vPriceCM(v); return p != null ? p : (v && v.card_id ? manualOf(v.card_id) : null); }
 function vPriceCM(v) {
-  if (!v) return null;
+  if (!v || v.noPrice) return null;
   { const r = realOf(realCm(v), isRevHolo(v)); if (realFresh(r)) return r.p; }
   if (isRevHolo(v)) return PRICE_MODE === 'low' ? (v.low_holo ?? v.trend_holo ?? v.avg30_holo ?? null) : (v.trend_holo ?? v.avg30_holo ?? v.low_holo ?? null);
   return PRICE_MODE === 'low' ? (v.low ?? v.trend ?? v.avg30 ?? null) : (v.trend ?? v.avg30 ?? v.low ?? null);
@@ -485,10 +485,17 @@ function markPatterns(vs) {
   const own = vs.filter(v => v.variant === 'reverse' && !shared.has(v.cm_product_id) && shared.size);
   own.forEach(v => { v.ownProduct = true; });
   if (!HAS_FOIL || !vs.some(v => v.foil)) own.sort((a, b) => a.cm_product_id - b.cm_product_id).forEach((v, i) => { v.pattern = PATTERNS[i] || ('patrón ' + (i + 1)); });
-  vs.forEach(v => { if (v.foil) v.pattern = FOILS[v.foil] || v.foil; if (v.langs && !v.langs.split(',').includes('es')) v.notEs = true; });
+  // Una versión con sello en la misma página de Cardmarket que la carta normal no tiene precio propio: mejor sin precio que con el de la otra
+  const plain = new Set(vs.filter(v => !v.stamp).map(v => v.cm_product_id));
+  vs.forEach(v => { if (v.stamp && plain.has(v.cm_product_id)) v.noPrice = true; });
+  vs.forEach(v => { if (v.foil) v.pattern = FOILS[v.foil] || v.foil; if (v.langs && !v.langs.split(',').includes('es') && !isEn(v.card_id)) v.notEs = true; });
 }
+const slugTxt = t => t.replace(/-/g, ' ').replace(/\b[a-z]/g, m => m.toUpperCase());
+const SUBTYPES = { shadowless: 'Shadowless', unlimited: 'Unlimited', '1999-2000-copyright': 'Copyright 1999-2000', 'missing-expansion-symbol': 'Sin símbolo del set' };
+const STAMPS = { '1st-edition': '1ª edición', 'set-logo': 'Sello del set', staff: 'Staff', 'pre-release': 'Presentación', jumbo: 'Gigante', 'pokemon-center': 'Pokémon Center', 'player-rewards-program': 'Player Rewards',
+  'regional-championships': 'Campeonato regional', 'national-championships': 'Campeonato nacional', 'state-championships': 'Campeonato estatal', 'city-championships': 'Campeonato local', '30th-anniversary': '30 aniversario', '25th-celebration': '25 aniversario', snowflake: 'Copo de nieve' };
 const vLabel = v => [v.pattern ? (v.variant === 'reverse' ? 'Reverse ' : v.variant === 'holo' ? 'Holo ' : '') + v.pattern : v.variant === 'normal' ? 'Normal' : v.variant === 'reverse' ? 'Reverse holo' : v.variant === 'holo' ? 'Holo' : v.variant || 'Estándar',
-  v.subtype, v.stamp].filter(Boolean).join(' · ');
+  v.subtype && (SUBTYPES[v.subtype] || slugTxt(v.subtype)), v.stamp && v.stamp.split(',').map(x => STAMPS[x] || slugTxt(x)).join(' + ')].filter(Boolean).join(' · ');
 /* ---------- copias: idioma, estado y gradeo de cada ejemplar ---------- */
 const COPY_LANGS = ['ES', 'EN', 'JP', 'FR', 'DE', 'IT', 'PT', 'KO', 'ZH', 'ID', 'TH'];
 const CONDS = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
@@ -762,7 +769,10 @@ const NAME = 'COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.n
 let setsFilter = 'es', setsQuery = '', moneyDraw = 0;
 const ILL_LANG = 'ja';
 let SETS_LANG = (() => { try { const l = localStorage.getItem('9b.setsLang'); return ['es', 'en', 'ja'].includes(l) ? l : 'es'; } catch (e) { return 'es'; } })();
-const isMasterSet = id => (COL.setMode || {})[id] === 'master';
+// Por defecto cada set se ve entero, versión a versión (máster set); «Base» se elige set a set
+const isMasterSet = id => (COL.setMode || {})[id] !== 'base';
+const versionsOf = (c, vs, stamps) => uniqVariants(vs).filter(v => (stamps || !(v && v.stamp)) && !hiddenVariant(c, v));
+const cardRoute = (id, k) => '#/card/' + encodeURIComponent(id) + (k && k !== 'std' ? '/' + encodeURIComponent(k) : '');
 // Modo base: el objetivo es la numeración oficial del set (001 a card_count), una de cada y sin reverse,
 // más las raras de fuera de la numeración que marques con ★ (o que ya tengas)
 const SET_COUNT = {};
@@ -796,12 +806,12 @@ function setMoney(setIds) {
     const cards = q(`SELECT c.card_id, c.set_id, c.local_id, (c.name_es IS NULL AND s.lang='es' AND s.release_date >= '2019' AND (s.name_es IS NULL OR EXISTS (SELECT 1 FROM cards z WHERE z.set_id = s.set_id AND z.name_es IS NOT NULL))) no_es FROM cards c JOIN sets s USING(set_id)
       WHERE c.set_id IN (${need.map(() => '?').join(',')})`, need).filter(c => !hiddenCard(c) && (isMasterSet(c.set_id) || inGoal(c)));
     const vm = variantsOf(cards.map(c => c.card_id));
-    need.forEach(id => SET_MONEY.map[id] = { total: 0, have: 0 });
+    need.forEach(id => SET_MONEY.map[id] = { total: 0, have: 0, n: 0 });
     cards.forEach(c => {
       const m = SET_MONEY.map[c.set_id], vs = vm[c.card_id];
       if (isMasterSet(c.set_id)) {
         const ks = ownedKeys(c.card_id, vs);
-        uniqVariants(vs).filter(v => !(v && v.stamp) && !hiddenVariant(c, v)).forEach(v => { const pr = vPrice(v) || 0; m.total += pr; if (ks.has(vkey(v))) m.have += pr; });
+        uniqVariants(vs).filter(v => !(v && v.stamp) && !hiddenVariant(c, v)).forEach(v => { const pr = vPrice(v) || 0; m.n++; m.total += pr; if (ks.has(vkey(v))) m.have += pr; });
       } else {
         const own = !!COL.cards[c.card_id], pr = (own ? ownPrice(c.card_id, vs) : cheapest(baseVs(vs), c.card_id)) || 0;
         m.total += pr; if (own) m.have += pr;
@@ -841,17 +851,18 @@ function viewSets() {
     const okLang = r => setsFilter === 'mine' ? LANG_TAG[r.lang] && ownCount[r.set_id] : r.lang === SETS_LANG;
     const list = rows.filter(r => okLang(r) && (!ql || (r.name || '').toLowerCase().includes(ql) || (r.abbr || '').toLowerCase() === ql || (r.serie || '').toLowerCase().includes(ql)));
     document.getElementById('setlist').innerHTML = list.map(r => {
-      const m = isMasterSet(r.set_id), mp = m ? masterProgress(r.set_id) : null;
+      const m = isMasterSet(r.set_id), mp = m ? (ownCount[r.set_id] ? masterProgress(r.set_id) : { have: 0, total: (SET_MONEY.map[r.set_id] || {}).n || 0 }) : null;
       const g = G[r.set_id] || { bh: 0, xh: 0, xg: 0 };
       const o = m ? mp.have : g.bh + g.xh, tot = m ? mp.total : r.nb + g.xg, p = tot ? Math.round(o / tot * 100) : 0;
       const tag = m ? `<span class="modetag master">${ico('crown', 11)} Máster</span>` : (ownCount[r.set_id] ? '<span class="modetag">Base</span>' : '');
       const cntTxt = m ? (o ? `${o}/${tot}` : tot) : (g.bh || g.xg ? `${g.bh}/${r.nb}${g.xg ? ` · ★${g.xh}/${g.xg}` : ''}` : r.nb);
       const sc = setColCached(r.set_id);
       return `<a class="setrow ${m ? 'master' : ''}${sc ? ' setcol' : ''}" ${sc ? `style="--sc1:${sc[0].join(',')};--sc2:${sc[1].join(',')}"` : ''} href="#/set/${encodeURIComponent(r.set_id)}"><div class="logobox">${setLogo(r.ib, 'setlogo', r.name, r.set_id)}${m ? `<span class="crown">${ico('crown', 12)}</span>` : ''}</div><div class="col" style="flex:1;min-width:0;gap:3px"><div class="row" style="gap:6px;min-width:0"><b class="ell">${esc(r.name)}</b>${tag}${abbrTag(r.abbr)}</div><span class="muted ell">${esc(r.serie)} · ${r.release_date ? esc(r.release_date.slice(0, 4)) : ''}${setsFilter === 'otros' || setsFilter === 'mine' ? ' · ' + esc(LANGS[r.lang] || r.lang) : ''}</span>
-        <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin ${tot && o >= tot ? 'gold' : ''}" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o ? 'has' : ''}">${tot && o >= tot ? '✓ ' : ''}${cntTxt}</span></div><span class="setmoney" data-sm="${esc(r.set_id)}">&nbsp;</span></div></a>`;
+        <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin ${tot && o >= tot ? 'gold' : ''}" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o ? 'has' : ''}" ${m && !o ? `data-sn="${esc(r.set_id)}"` : ''}>${tot && o >= tot ? '✓ ' : ''}${cntTxt || ''}</span></div><span class="setmoney" data-sm="${esc(r.set_id)}">&nbsp;</span></div></a>`;
     }).join('') || '<p class="muted">No hay sets que coincidan.</p>';
     const myDraw = ++moneyDraw;
     setTimeout(() => { if (myDraw !== moneyDraw) return; const ids = list.map(r => r.set_id); let M; try { M = setMoney(ids); } catch (e) { return; }
+      document.querySelectorAll('[data-sn]').forEach(el => { const m = M[el.dataset.sn]; if (m && m.n) el.textContent = m.n; });
       document.querySelectorAll('[data-sm]').forEach(el => { const m = M[el.dataset.sm]; if (!m || !m.total) { el.textContent = ''; return; }
         el.innerHTML = m.have ? `Llevas <b>${eur(m.have)}</b> de ${eur(m.total)} · faltan <b>${eur(m.total - m.have)}</b>` : `Coleccionarlo entero: <b>${eur(m.total)}</b>`; }); }, 30);
   };
@@ -991,8 +1002,9 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
   // Entradas: una por carta (set básico) o una por versión (máster set)
   const numSort = (a, b) => num(a)[0] - num(b)[0] || num(a)[1].localeCompare(num(b)[1]);
   const physical = kind === 'set';   // un set es un archivador: en álbum siempre va por número
+  const byPrice = L => physical && browseMode === 'album' || !/^price/.test(mode) ? L : L.sort((a, b) => { const x = vPrice(a.v), y = vPrice(b.v); return (x == null) - (y == null) || (mode === 'price_desc' ? y - x : x - y); });
   const entries = (list = (physical && browseMode === 'album' ? cards.slice().sort(numSort) : cards)) => MASTER
-    ? list.flatMap(c => uniqVariants(vmap[c.card_id]).filter(v => !(v && v.stamp) && !hiddenVariant(c, v)).map(v => ({ c, v, k: vkey(v) })))
+    ? byPrice(list.flatMap(c => versionsOf(c, vmap[c.card_id], opts.stamps).map(v => ({ c, v, k: vkey(v) }))))
     : list.map(c => ({ c, v: null, k: null }));
   const ekey = e => e.c.card_id + (e.k ? '|' + e.k : '');
   const akey = key + (MASTER ? ':m' : '');
@@ -1012,7 +1024,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
     const X = goal ? ALL.filter(e => !isB(e.c)) : [];
     if (goal && X.length) { const L = rareList(key.slice(4)), n0 = L.length; rareEntries(X); if (L.length !== n0) saveCol(); }
     const T = E.concat(X.filter(x => !E.includes(x)));   // índice común para los botones
-    LIST_CTX = [...new Set(E.map(e => '#/card/' + encodeURIComponent(e.c.card_id)))];
+    LIST_CTX = [...new Set(E.map(e => cardRoute(e.c.card_id, e.k)))];
     let have = 0, missCost = 0, val = 0;
     E.forEach(e => { const p = priceOf(e) || 0; if (owns(e)) { have++; val += e.k ? p : cardValue(e.c.card_id, p); } else missCost += p; });
     const p = E.length ? have / E.length * 100 : 0;
@@ -1020,7 +1032,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
     const done = E.length > 0 && have >= E.length, pk = key + (MASTER ? ':m' : '');
     if (done && PCT_SEEN[pk] != null && PCT_SEEN[pk] < 100) setTimeout(() => { const st = headEl.closest('.stack'); celebrate(st && getComputedStyle(st).getPropertyValue('--sc1').trim() ? `rgb(${getComputedStyle(st).getPropertyValue('--sc1').trim()})` : null); }, 120);
     PCT_SEEN[pk] = p; headEl.classList.toggle('done', done);
-    headEl.innerHTML = `<div class="between"><b>${MASTER ? 'Máster set: ' : ''}Tienes ${have} de ${E.length}${MASTER ? ' versiones' : ''}${done ? ' <span class="donebadge">✓ Completo</span>' : ''}</b><b class="up" style="font-size:22px">${Math.round(p)} %</b></div>
+    headEl.innerHTML = `<div class="between"><b>${MASTER && physical ? 'Máster set: ' : ''}Tienes ${have} de ${E.length}${MASTER ? ' versiones' : ''}${done ? ' <span class="donebadge">✓ Completo</span>' : ''}</b><b class="up" style="font-size:22px">${Math.round(p)} %</b></div>
       ${goal ? (() => { const part = (L, raras) => { const h = L.filter(owns), m = L.filter(e => !owns(e)), c = m.reduce((t, e) => t + (priceOf(e) || 0), 0);
           return `<div class="part${L.length && !m.length ? ' ok' : ''}"><span>${raras ? '★ Raras elegidas' : 'Base · ' + opts.count}</span><b>${h.length}/${L.length}</b><em>${!L.length ? (X.length ? `Marca con ★ las que quieras (hay ${X.length})` : 'Este set no tiene') : m.length ? `Te faltan ${m.length} · ${eur(c)}` : '✓ Completas'}</em></div>`; };
         return `<div class="parts">${part(E.filter(e => isB(e.c)), false)}${X.length ? part(xg, true) : ''}</div>`; })() : ''}
@@ -1038,9 +1050,9 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
       const c = e.c, has = owns(e), pr = priceOf(e), want = !has && wanted(e);
       const ext = goal && !isB(c), picked = ext && (isPick(c.card_id) || has);
       const vl = e.k ? (e.v ? vLabel(e.v) : 'Estándar') : '';
-      return `<div class="tile ${has ? 'has' : 'miss'}${want ? ' want' : ''}${ext && !picked ? ' nopick' : ''}${key.startsWith('set:') && !isB(c) ? ' xr' : ''}" data-open="${esc(c.card_id)}" title="${pocket ? esc(pocket) : ''}${want ? (pocket ? ' · ' : '') + 'En tu lista de deseos' : ''}">
+      return `<div class="tile ${has ? 'has' : 'miss'}${want ? ' want' : ''}${ext && !picked ? ' nopick' : ''}${key.startsWith('set:') && !isB(c) ? ' xr' : ''}" data-open="${esc(c.card_id)}" data-route="${esc(cardRoute(c.card_id, e.k))}" title="${pocket ? esc(pocket) : ''}${want ? (pocket ? ' · ' : '') + 'En tu lista de deseos' : ''}">
         <div class="img"><span class="fbn" ${c.image_base || CUSTOM_IMG[c.card_id] || fbImg(c.card_id) ? 'style="display:none"' : ''}>${esc(c.name)}</span>${cardImg(c, 'low', '', '')}
-          ${e.v && e.v.pattern ? `<span class="vtag">${esc(e.v.pattern)}</span>` : e.v && e.v.variant === 'reverse' ? '<span class="vtag">Reverse</span>' : e.k && e.v && e.v.stamp ? `<span class="vtag">${esc(e.v.stamp)}</span>` : ''}
+          ${e.v && e.v.pattern ? `<span class="vtag">${esc(e.v.pattern)}</span>` : e.v && e.v.variant === 'reverse' ? '<span class="vtag">Reverse</span>' : e.k && e.v && e.v.variant === 'holo' ? '<span class="vtag">Holo</span>' : ''}
           <button class="own" data-own="${i}" aria-label="${has ? 'Quitar de' : 'Añadir a'} mi colección: ${esc(c.name)} ${esc(vl)}">${has ? '✓' : '＋'}</button>${want ? '<span class="wantb" aria-label="En tu lista de deseos">♥</span>' : ''}${ext ? `<button class="pickb ${picked ? 'on' : ''}" data-pick="${esc(c.card_id)}" ${has || isWant(c.card_id) ? 'disabled' : ''} aria-pressed="${picked}" aria-label="${picked ? 'Quitar de' : 'Añadir a'} mi objetivo: ${esc(c.name)}">${picked ? '★' : '☆'}</button>` : ''}${opts.fav ? `<button class="pickb ${opts.fav.is(c.card_id) ? 'on' : ''}" data-fav="${esc(c.card_id)}" aria-pressed="${opts.fav.is(c.card_id)}" aria-label="${opts.fav.is(c.card_id) ? 'Quitar de' : 'Poner en'} mi Pokédex: ${esc(c.name)}, ${esc(c.set_name)} ${esc(c.local_id)}">${opts.fav.is(c.card_id) ? '★' : '☆'}</button>` : ''}</div>
         <span class="num">${esc(opts.sub ? opts.sub(c) : c.local_id)}</span>${opts.date ? `<span class="num" style="font-weight:600">${esc(opts.date(c))}</span>` : ''}
         <span class="nm">${esc(c.name)}</span>${vl ? `<span class="num" style="font-weight:600">${esc(vl)}</span>` : ''}<span class="pr">${eur(pr)}</span></div>`;
@@ -1091,7 +1103,7 @@ function cardBrowser(key, cards0, vmap, el, headEl, opts = {}) {
     el.querySelectorAll('[data-pick]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const id = b.dataset.pick; COL.picks ||= {};
       const sid = key.slice(4);
       if (COL.picks[id]) { delete COL.picks[id]; rareDrop(id, sid); } else { COL.picks[id] = 1; rareAdd(id, sid); } saveCol(); draw(); });
-    el.querySelectorAll('[data-open]').forEach(t => t.onclick = () => location.hash = '#/card/' + encodeURIComponent(t.dataset.open));
+    el.querySelectorAll('[data-open]').forEach(t => t.onclick = () => location.hash = t.dataset.route);
   };
   return draw;
 }
@@ -1111,7 +1123,7 @@ function wireControls(rerender) {
     MASTER = b.dataset.ms === 'true';
     // En un set, lo que eliges se recuerda: es el set que estás haciendo (básico o máster)
     const m = location.hash.match(/^#\/set\/([^?]+)/);
-    if (m) { const id = decodeURIComponent(m[1]); COL.setMode ||= {}; if (MASTER) COL.setMode[id] = 'master'; else delete COL.setMode[id]; saveCol(); }
+    if (m) { const id = decodeURIComponent(m[1]); COL.setMode ||= {}; COL.setMode[id] = MASTER ? 'master' : 'base'; saveCol(); }
     rerender(); });
 }
 
@@ -1523,10 +1535,11 @@ function extraSection(name) {
 let LIST_CTX = null, NAV_CTX = null;
 function cardNav(hash, setOrder, setLabel) {
   let list = NAV_CTX && NAV_CTX.includes(hash) ? NAV_CTX : null;
-  if (!list && setOrder) list = setOrder.map(id => '#/card/' + encodeURIComponent(id));
+  if (!list && setOrder) list = setOrder.map(x => x.startsWith('#') ? x : cardRoute(x));
   if (!list) { CARD_NAV = null; return { html: '' }; }
   const i = list.indexOf(hash), prev = i > 0 ? list[i - 1] : null, next = i >= 0 && i < list.length - 1 ? list[i + 1] : null;
   CARD_NAV = { prev, next, set: setLabel };
+  if (i < 0) return { html: '' };
   return { html: `<div class="cardnav">${prev ? `<a class="pill navb" href="${prev}" data-nav="prev" aria-label="Carta anterior">${ico('chev', 16, 'flip')}Anterior</a>` : '<span></span>'}
     <span class="muted">${i + 1} de ${list.length} · desliza para cambiar</span>
     ${next ? `<a class="pill navb" href="${next}" data-nav="next" aria-label="Carta siguiente">Siguiente${ico('chev', 16)}</a>` : '<span></span>'}</div>` };
@@ -1714,7 +1727,7 @@ function viewPokedex() {
 let pokeQ = '';
 function viewPokemon() {
   const fav = Object.keys(COL.pokes || {}).map(Number), tot = {};
-  fav.forEach(d => { const r = dexCards(d, (COL.pokes[d] || {}).lang || 'en'); tot[d] = [r.filter(c => COL.cards[c.card_id]).length, r.length]; });
+  fav.forEach(d => { const r = dexCards(d, (COL.pokes[d] || {}).lang || 'en'); tot[d] = dexTotal(r, variantsOf(r.map(c => c.card_id))); });
   const own = ownedByDex();
   const item = d => { const t = tot[d], n = (own[d] || []).length; return `<a class="item" href="#/dex/${d}"><img class="pokeimg" loading="lazy" alt="" src="${dexPng(d)}" onerror="this.style.visibility='hidden'"><div class="col" style="flex:1;min-width:0"><b>${esc(dexName(d, ''))} ${t ? '<span class="up">★</span>' : ''}</b><span class="muted">Nº ${dexNo(d)}${t ? ' · ' + (DEX_LANGS.find(x => x[0] === ((COL.pokes[d] || {}).lang || 'en')) || DEX_LANGS[3])[1] : n ? ` · tienes ${n}` : ''}</span>
     ${t && t[0] ? `<div class="bar thin" style="margin-top:4px"><div style="width:${t[0] / t[1] * 100}%"></div></div>` : ''}</div>${t ? `<span class="cnt ${t[0] ? 'has' : ''}">${t[0]}/${t[1]}</span>` : ''}</a>`; };
@@ -1739,17 +1752,19 @@ function dexCards(id, lang) {
   return q(`SELECT c.card_id, c.set_id, c.local_id, ${NAME} name, c.rarity, c.image_base, s.lang, ${RD()} release_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name
     FROM cards c JOIN sets s USING(set_id) WHERE (c.dex_id = ? ${x.length ? `OR c.card_id IN (${x.map(() => '?').join(',')})` : ''}) AND ${dexLangCond(lang)}`, [id, ...x]).filter(c => !hiddenCard(c));
 }
+// [las que tienes, las que hay], contando cada versión
+const dexTotal = (cards, vm) => { let h = 0, n = 0; cards.forEach(c => { const ks = ownedKeys(c.card_id, vm[c.card_id]); versionsOf(c, vm[c.card_id], true).forEach(v => { n++; if (ks.has(vkey(v))) h++; }); }); return [h, n]; };
 function viewDex(id) {
   if (!(id >= 1 && id <= DEX_N)) { $view.innerHTML = '<p>Pokémon no encontrado.</p>'; return; }
   const fav = (COL.pokes || {})[id];
   if (dexLangFor !== id) { dexLangFor = id; if (fav && fav.lang) dexLang = fav.lang; }
-  MASTER = false;   // aquí cada carta cuenta una vez
+  MASTER = true;   // cada versión (normal, holo, reverse, con sello…) es una carta aparte
   if (!DEX_LANGS.some(x => x[0] === dexLang)) dexLang = 'all';
   const nm = dexName(id, ''), cards = dexCards(id, dexLang), vmap = variantsOf(cards.map(c => c.card_id));
   const toEn = dexLang === 'en' ? dexCards(id, 'es').filter(c => COL.cards[c.card_id]).map(c => [c.card_id, otherLang(c.card_id)]).filter(x => x[1] && !COL.cards[x[1]]) : [];
   if (DEX_BACK) DEX_BACK = id;
   $view.innerHTML = `<div class="stack"><div class="row"><a href="${history.length > 1 ? 'javascript:history.back()' : '#/pokedex'}" class="pill" style="display:flex;align-items:center" aria-label="Volver">←</a>
-      <div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;flex:none">${spriteTag(id, false, 'anim', nm).replace('class="anim"', 'class="anim" style="max-width:56px;max-height:56px"')}</div><div class="col" style="flex:1;min-width:0"><h1 class="ell">${esc(nm)}</h1><span class="muted">Nº ${dexNo(id)} · ${cards.length} ${cards.length === 1 ? 'carta' : 'cartas'}</span></div>
+      <div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;flex:none">${spriteTag(id, false, 'anim', nm).replace('class="anim"', 'class="anim" style="max-width:56px;max-height:56px"')}</div><div class="col" style="flex:1;min-width:0"><h1 class="ell">${esc(nm)}</h1><span class="muted">Nº ${dexNo(id)} · ${cards.length} ${cards.length === 1 ? 'carta' : 'cartas'} · ${dexTotal(cards, vmap)[1]} versiones</span></div>
       <button class="pill ${fav ? 'on' : ''}" id="fav" aria-pressed="${!!fav}">${fav ? '★ Siguiendo' : '☆ Seguir'}</button></div>
     <div class="card dexslot" id="dslot"></div>
     <div class="card col" style="gap:8px" id="ihead"></div>
@@ -1772,7 +1787,7 @@ function viewDex(id) {
   $view.querySelectorAll('[data-dn]').forEach(a => a.onclick = ev => { ev.preventDefault(); location.replace(a.getAttribute('href')); });
   wireControls(() => viewDex(id));
   const draw = cardBrowser(`dex:${id}:${dexLang}`, cards, vmap, document.getElementById('grid'), document.getElementById('ihead'),
-    { kind: 'dex', sub: c => `${c.set_name} · ${c.local_id}`, date: c => `${LANG_TAG[c.lang][0]} · ${relDate(c.release_date)}`, fav: { is: cid => dexPickOf(id) === cid, toggle: cid => { dexToggle(id, cid); slot(); } } });
+    { kind: 'dex', stamps: true, sub: c => `${c.set_name} · ${c.local_id}`, date: c => `${LANG_TAG[c.lang][0]} · ${relDate(c.release_date)}`, fav: { is: cid => dexPickOf(id) === cid, toggle: cid => { dexToggle(id, cid); slot(); } } });
   slot(); draw();
 }
 
@@ -1827,23 +1842,27 @@ function trainerAfter(c) {
   if (TRAINERS) return;
   loadTrainers().then(() => { const el = document.getElementById('tinfo'); if (!el) return; const h = trainerInfoHTML(c); if (h) { el.innerHTML = h; el.style.display = ''; } });
 }
-function viewCard(cardId) {
+// Cada versión (normal, holo, reverse…) tiene su propia ficha: vk es la clave de la versión
+function viewCard(cardId, vk) {
   const c = q(`SELECT c.*, COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.name_en,c.name_ja,c.name_local) name, s.region, s.lang, s.card_count, ${RD()} set_date, COALESCE(s.name_es,s.name_en,s.name_ja,s.name_local) set_name FROM cards c JOIN sets s USING(set_id) WHERE card_id=?`, [cardId])[0];
   if (!c) { $view.innerHTML = '<p>Carta no encontrada.</p>'; return; }
   const vs = variantsOf([cardId])[cardId] || [];
-  const e = COL.cards[cardId];
-  const order = q(`SELECT card_id FROM cards WHERE set_id=? ORDER BY CAST(local_id AS INTEGER), local_id`, [c.set_id]).map(r => r.card_id);
-  const idx = order.indexOf(cardId), nav = cardNav(location.hash, order, c.set_id);
-  const bidx = setBinderIds(c.set_id).indexOf(cardId);
+  const sel = (vk && vs.find(v => vkey(v) === vk)) || ownedVariant(cardId, vs) || vs.slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0] || null;
+  const key = sel ? vkey(sel) : 'std', e0 = COL.cards[cardId], e = e0 && vkey(ownedVariant(cardId, vs)) === key ? e0 : null, extra = !e && ownedKeys(cardId, vs).has(key);
+  // El orden del set, con cada versión en su sitio si lo ves como máster set
+  const setM = isMasterSet(c.set_id), bids = setBinderIds(c.set_id), here = cardRoute(cardId, key), byV = setM || !!vk;
+  const ovm = byV ? variantsOf(bids) : {}, order = byV ? bids.flatMap(id => versionsOf({ card_id: id, set_id: c.set_id }, ovm[id]).map(v => cardRoute(id, vkey(v)))) : bids.map(id => cardRoute(id));
+  const nav = cardNav(NAV_CTX && NAV_CTX.includes(location.hash) ? location.hash : byV ? here : cardRoute(cardId), order, c.set_id);
+  const bidx = byV && !setM ? -1 : order.indexOf(byV ? here : cardRoute(cardId));
   const dexIds = dexesOf(c);
-  const albumPos = bidx >= 0 ? `📒 En tu archivador: ${spotTxt(binderSpot('set:' + c.set_id, bidx))}` : '';
-  let sel = ownedVariant(cardId, vs) || vs.slice().sort((a, b) => (vPrice(a) ?? 1e9) - (vPrice(b) ?? 1e9))[0] || null;
+  const albumPos = bidx >= 0 ? `📒 En tu archivador: ${spotTxt(binderSpot('set:' + c.set_id + (setM ? ':m' : ''), bidx))}` : '';
+  // Con una sola versión se oculta la carta; con varias, solo esta
+  const hk = (COL.hide || {})[cardId] || uniqVariants(vs).length < 2 ? cardId : cardId + '|' + key;
   const draw = () => {
-    const h = sel ? historyFor([sel.cm_product_id]).map(r => [r.day, (isRevHolo(sel) ? r.trend_holo_c : r.trend_c)]).filter(r => r[1] != null).map(r => [r[0], r[1] / 100]) : [];
+    const h = sel && !sel.noPrice ? historyFor([sel.cm_product_id]).map(r => [r.day, (isRevHolo(sel) ? r.trend_holo_c : r.trend_c)]).filter(r => r[1] != null).map(r => [r[0], r[1] / 100]) : [];
     const pcm = vPriceCM(sel), p = pcm != null ? pcm : manualOf(cardId), hol = isRevHolo(sel);
     const al = sel ? COL.alerts[wishKey(sel, cardId)] : null;
     const sl = COL.sell[cardId];
-    const uv = uniqVariants(vs).filter(Boolean), ok = ownedKeys(cardId, vs);
     const [pc, pv] = e ? cardCost(cardId, p) : [0, 0], profit = pc ? pv - pc : null;
     const en = isEn(cardId), other = c.region !== 'asia' ? otherLang(cardId) : null;
     const defLang = c.region === 'asia' ? asiaOf(cardId)[0] : en ? 'EN' : 'ES', lgCode = c.region === 'asia' ? asiaOf(cardId)[0] : en ? 'EN' : 'ES';
@@ -1854,7 +1873,7 @@ function viewCard(cardId) {
       <div class="row"><a href="#/set/${encodeURIComponent(c.set_id)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}${c.rarity && c.rarity !== 'None' ? ' · ' + esc(c.rarity) : ''}</span></div>
       <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoStyle(c, sel)}" data-box="${artBox(c.set_date)}" `)}
         <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${en && c.name_es && c.name_es !== c.name ? `<span class="muted">${esc(c.name_es)}</span>` : !en && c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
-        <span class="muted">${LANG_TAG[c.lang] ? LANG_TAG[c.lang][1] + ' ' + LANG_TAG[c.lang][2] + ' · ' : ''}${c.set_date ? 'Salió ' + (/^\d{4}-\d\d-\d\d$/.test(c.set_date) ? 'el ' : 'en ') + relDate(c.set_date, true) : 'Fecha de salida desconocida'}</span>
+        <span class="muted">${LANG_TAG[c.lang] ? LANG_TAG[c.lang][1] + ' ' + LANG_TAG[c.lang][2] + ' · ' : ''}${sel && sel.variant ? `<b style="color:var(--tx)">${esc(vLabel(sel))}</b> · ` : ''}${c.set_date ? 'Salió ' + (/^\d{4}-\d\d-\d\d$/.test(c.set_date) ? 'el ' : 'en ') + relDate(c.set_date, true) : 'Fecha de salida desconocida'}</span>
         <div class="big">${eur(p)}</div>${pcm == null ? (manualOf(cardId) != null
           ? `<span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
           : `<span class="muted">Cardmarket no tiene precio para esta carta.</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`) : ''}${pcm == null ? '' : (() => { const r = sel && realOf(realCm(sel), hol); return realFresh(r)
@@ -1864,12 +1883,12 @@ function viewCard(cardId) {
         ${sel ? `<div class="actions"><a class="btn cmbtn" id="cmgo" target="_blank" rel="noopener" href="${cmLink(sel, c)}">Ver en Cardmarket ${ico('external', 17)}</a>
           <button class="iconbtn lg ${al ? 'wishon' : ''}" id="wishtg" aria-pressed="${!!al}" aria-label="${al ? 'Quitar de' : 'Añadir a'} tu lista de deseos">${ico('heart', 22)}</button></div>
           ${sel.cm_product_id ? `<button class="linkbtn" id="realset" style="display:flex;align-items:center;gap:6px;font-size:13px">${ico('pencil', 14)} ${realFresh(realOf(realCm(sel), hol)) ? 'Cambiar' : 'Poner'} precio real</button>` : ''}` : ''}
-        ${vs.length > 1 ? `<label class="f" style="width:100%;max-width:340px;text-align:left">Versión<select id="vsel">${vs.map((v, i) => `<option value="${i}" ${v === sel ? 'selected' : ''}>${esc(vLabel(v))} — ${eur(vPrice(v))}</option>`).join('')}</select></label>` : `<span class="muted">${sel ? esc(vLabel(sel)) : 'Sin precio en Cardmarket'}</span>`}
+        ${sel ? '' : '<span class="muted">Sin precio en Cardmarket</span>'}
         <div class="metarow">${c.illustrator ? `<a class="meta" href="#/illustrator/${encodeURIComponent(c.illustrator)}">${ico('brush', 16)}${esc(c.illustrator)}</a>` : ''}${albumPos ? `<span class="meta">${ico('binder', 16)}${albumPos.replace(/^📒 En tu archivador: /, '')}</span>` : ''}${dexIds.map(d => { const on = dexPickOf(d) === cardId, nm = dexName(d, ''); return `<a class="meta" href="#/dex/${d}">${ico('dex', 16)}${esc(nm)}</a><button class="meta dexb ${on ? 'on' : ''}" data-dexpick="${d}" aria-pressed="${on}">${on ? '★ En tu Pokédex' : '☆ Poner en mi Pokédex'}${dexIds.length > 1 ? ' · ' + esc(nm) : ''}</button>`; }).join('')}</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:center"><label class="pill" style="display:flex;align-items:center;cursor:pointer;font-size:13px">${CUSTOM_IMG[cardId] ? 'Cambiar foto' : 'Poner mi foto'}<input type="file" id="cimg" accept="image/*" hidden></label>
           <button class="pill" id="curl" style="font-size:13px">Enlace</button>${CUSTOM_IMG[cardId] ? '<button class="pill" id="cdel" style="font-size:13px">Quitar</button>' : ''}</div></div>
       ${nav.html}
-      <div class="card col" style="gap:12px"><b>${e ? 'En tu colección' : 'No la tienes'}</b>
+      <div class="card col" style="gap:12px"><b>${e || extra ? 'En tu colección' : 'No la tienes'}</b>
         ${e ? `<span class="muted">Tus copias (${cps.length}). Si una está gradeada, pon su valor: la app no tiene precios de cartas gradeadas.</span>
           <div class="col" style="gap:10px">${cps.map((x, i) => `<div class="copy"><b class="muted" style="min-width:22px">#${i + 1}</b>
             ${x.lang !== defLang ? `<label class="f">Idioma${sel_('lang', i, COPY_LANGS, x.lang)}</label>` : ''}
@@ -1883,7 +1902,7 @@ function viewCard(cardId) {
           ${e.added ? `<span class="muted">La tienes desde el ${esc(e.added.split('-').reverse().join('/'))}</span>` : ''}
           ${profit != null ? `<span class="${profit >= 0 ? 'up' : 'down'}" style="font-weight:700">${profit >= 0 ? '+' : '−'}${eur(Math.abs(profit))} (${pct(profit / pc * 100)}) sobre lo que pagaste</span>` : ''}
           <div class="row" style="flex-wrap:wrap"><button class="btn sec" id="cpadd">＋ Añadir copia</button><button class="btn" id="save">Guardar</button><button class="btn warn" id="del">Quitar de la colección</button></div>`
-        : `<button class="btn" id="add">＋ La tengo</button>`}</div>
+        : extra ? '<span class="muted">✓ Tienes esta versión.</span><button class="btn warn" id="delx" style="align-self:flex-start">Quitar de la colección</button>' : `<button class="btn" id="add">＋ La tengo</button>`}</div>
       ${sel ? `<div class="card col" style="gap:12px"><b>${al ? '♥ En tu lista de deseos' : 'Lista de deseos'}</b>
         <label class="f" for="tg">Precio objetivo (opcional): te avisa si esta versión baja de</label>
         <div class="row" style="flex-wrap:wrap"><input type="number" id="tg" step="0.01" min="0" value="${al && al.target ? al.target : ''}" placeholder="${p != null ? (Math.floor(p * 0.9 * 100) / 100) : ''}" style="flex:1;min-width:120px">
@@ -1893,13 +1912,12 @@ function viewCard(cardId) {
       <a class="pill" href="#/centrado/${encodeURIComponent(cardId)}" style="align-self:flex-start">¿Merece la pena gradearla? Medir el centrado</a>
       ${c.dex_id && (!c.kind || c.kind === 'Pokemon') && POKE[c.dex_id] !== null ? `<div class="card col pinfo" id="pinfo">${pokeInfoHTML(c.dex_id, c.name)}</div>` : ''}
       ${TRAINER_KIND[c.kind] ? `<div class="card col pinfo" id="tinfo" ${trainerInfoHTML(c) ? '' : 'style="display:none"'}>${trainerInfoHTML(c)}</div>` : ''}
-      ${sel ? `<div class="card col" style="gap:12px"><b>Cardmarket${hol ? ' · reverse holo' : ''}</b><div class="kpis">
+      ${sel && !sel.noPrice ? `<div class="card col" style="gap:12px"><b>Cardmarket${hol ? ' · reverse holo' : ''}</b><div class="kpis">
         <div><span>Mínimo</span><b>${eur(hol ? sel.low_holo : sel.low)}</b></div><div><span>Tendencia</span><b>${eur(hol ? sel.trend_holo : sel.trend)}</b></div>
         <div><span>Media 7 días</span><b>${eur(hol ? sel.avg7_holo : sel.avg7)}</b></div><div><span>Media 30 días</span><b>${eur(hol ? sel.avg30_holo : sel.avg30)}</b></div></div>
         <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? asiaOf(cardId)[1] : en ? 'inglés' : 'español'} en estado ${condTxt(cmCond())}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
-      ${uv.length > 1 ? `<div class="card col" style="gap:8px"><b>Versiones para el máster set</b>${uv.map((v, i) => { const hv = (COL.hide || {})[cardId + '|' + vkey(v)]; return `<div class="row" style="min-height:40px;${hv ? 'opacity:.45' : ''}"><label class="row" style="flex:1;cursor:pointer"><input type="checkbox" data-mv="${i}" ${ok.has(vkey(v)) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#3DDC97"><span style="flex:1">${esc(v ? vLabel(v) : 'Estándar')}${v && v.notEs ? ' <span class="muted">(no sale en español)</span>' : ''}${v && v.stamp ? ' <span class="muted">(promo con sello, fuera del máster set)</span>' : ''}</span><b>${eur(vPrice(v))}</b></label><button class="pill" style="font-size:12px;min-height:34px" data-hv="${i}">${hv ? 'Mostrar' : 'No existe'}</button></div>`; }).join('')}</div>` : ''}
       ${e && other ? `<button class="pill" id="mvlang" style="align-self:flex-start;font-size:13px">La mía es ${en ? 'española: pasarla a español' : 'inglesa: pasarla a inglés'}</button>` : ''}
-      <button class="pill" id="hidecard" style="align-self:flex-start;font-size:13px">${(COL.hide || {})[cardId] ? 'Volver a mostrar esta carta en el set' : 'Ocultar esta carta del set'}</button>
+      <button class="pill" id="hidecard" style="align-self:flex-start;font-size:13px">${(COL.hide || {})[hk] ? 'Volver a mostrar esta versión' : 'Esta versión no existe: ocultarla'}</button>
       ${e ? `<div class="card col" style="gap:12px"><b>${sl ? 'A la venta' : 'Vender'}</b>
         ${sl ? `<span class="muted">Pides ${eur(sl.price)} · ${esc(sl.cond)} · ${esc(sl.lang)} · ${sl.qty} ud.</span><div class="row"><a class="btn sec" style="display:flex;align-items:center" href="#/sell">Ver lista de venta</a><button class="btn warn" id="unsell">Quitar de venta</button></div>`
         : `<span class="muted">Precio sugerido: ${eur(p)} (tendencia) · mínimo actual ${eur(hol ? sel && sel.low_holo : sel && sel.low)}</span><button class="btn sec" id="sell">Poner a la venta</button>`}</div>` : ''}
@@ -1908,16 +1926,13 @@ function viewCard(cardId) {
     { const mv = document.getElementById('mvlang'); if (mv) mv.onclick = () => { moveCard(cardId, other); saveMoved(); toast(en ? 'Pasada a español' : 'Pasada a inglés'); location.replace('#/card/' + encodeURIComponent(other)); }; }
     $view.querySelectorAll('[data-dexpick]').forEach(b => b.onclick = () => { dexToggle(+b.dataset.dexpick, cardId); draw(); });
     { const cmo = document.getElementById('cardmore'); if (cmo) cmo.ontoggle = () => lsSet('cardmore', cmo.open ? '1' : '0'); }
-    $view.querySelectorAll('[data-mv]').forEach(x => x.onchange = () => { toggleVariant(cardId, c.set_id, uv[+x.dataset.mv], vs); viewCard(cardId); });
-    $view.querySelectorAll('[data-hv]').forEach(b => b.onclick = () => { COL.hide ||= {}; const k = cardId + '|' + vkey(uv[+b.dataset.hv]); if (COL.hide[k]) delete COL.hide[k]; else COL.hide[k] = 1; saveCol(); viewCard(cardId); });
-    const hc = document.getElementById('hidecard'); if (hc) hc.onclick = () => { COL.hide ||= {}; if (COL.hide[cardId]) delete COL.hide[cardId]; else COL.hide[cardId] = 1; saveCol(); toast(COL.hide[cardId] ? 'Oculta del set' : 'Visible de nuevo'); viewCard(cardId); };
+    const hc = document.getElementById('hidecard'); if (hc) hc.onclick = () => { COL.hide ||= {}; if (COL.hide[hk]) delete COL.hide[hk]; else COL.hide[hk] = 1; saveCol(); toast(COL.hide[hk] ? 'Oculta' : 'Visible de nuevo'); viewCard(cardId, vk); };
     const ci = document.getElementById('cimg'); if (ci) ci.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { const u = await resizeImage(f); CUSTOM_IMG[cardId] = u; await idbPut('img:' + cardId, u); imgsDirty = true; saveCol(); toast('Imagen guardada'); draw(); } catch (e) { alert(e.message); } };
     const rs = document.getElementById('realset'); if (rs) rs.onclick = () => askRealPrice(realCm(sel), hol, lgCode, draw);
     const cg = document.getElementById('cmgo'); if (cg && sel && sel.cm_product_id) cg.addEventListener('click', () => armAskReal(realCm(sel), hol, lgCode));
     const cu = document.getElementById('curl'); if (cu) cu.onclick = async () => { const u = prompt('Pega el enlace de una imagen de la carta (https://…)'); if (!u || !/^https:\/\//.test(u.trim())) return; CUSTOM_IMG[cardId] = u.trim(); await idbPut('img:' + cardId, u.trim()); imgsDirty = true; saveCol(); draw(); };
     const cd = document.getElementById('cdel'); if (cd) cd.onclick = async () => { delete CUSTOM_IMG[cardId]; await idbDel('img:' + cardId); imgsDirty = true; saveCol(); draw(); };
-    const vsel = document.getElementById('vsel'); if (vsel) vsel.onchange = () => { sel = vs[+vsel.value]; if (COL.cards[cardId]) { COL.cards[cardId].cm = sel.cm_product_id; COL.cards[cardId].variant = sel.variant; saveCol(); } draw(); };
-    const add = document.getElementById('add'); if (add) add.onclick = () => { COL.cards[cardId] = { set: c.set_id, cm: sel ? sel.cm_product_id : null, variant: sel ? sel.variant : null, qty: 1 }; saveCol(); viewCard(cardId); };
+    for (const x of ['add', 'delx']) { const b = document.getElementById(x); if (b) b.onclick = () => { toggleVariant(cardId, c.set_id, sel, vs); viewCard(cardId, vk || key); }; }
     // Copias: se editan sobre "cps" y se guardan con el botón Guardar (o al añadir/quitar)
     const readCopies = () => { $view.querySelectorAll('[data-cp]').forEach(el => { const i = +el.dataset.cp, k = el.dataset.k; let v = el.value;
       if (k === 'buy' || k === 'gval') v = v === '' ? null : parseFloat(v); if (k === 'grader' && v === 'No') v = null; cps[i][k] = v; }); };
@@ -1934,9 +1949,9 @@ function viewCard(cardId) {
       inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const pid = cps[i].pid, n = (await idbGet('cp:' + pid + ':0')) ? 1 : 0;
         await idbPut('cp:' + pid + ':' + n, await photoSmall(f)); toast(n ? 'Foto de detrás guardada' : 'Foto de delante guardada'); draw(); };
       inp.click(); });
-    $view.querySelectorAll('[data-cpdel]').forEach(b => b.onclick = () => { readCopies(); cps.splice(+b.dataset.cpdel, 1); if (!cps.length) { delete COL.cards[cardId]; saveCol(); viewCard(cardId); return; } storeCopies(); draw(); });
+    $view.querySelectorAll('[data-cpdel]').forEach(b => b.onclick = () => { readCopies(); cps.splice(+b.dataset.cpdel, 1); if (!cps.length) { toggleVariant(cardId, c.set_id, sel, vs); viewCard(cardId, vk || key); return; } storeCopies(); draw(); });
     const save = document.getElementById('save'); if (save) save.onclick = () => { readCopies(); storeCopies(); toast('Guardado'); draw(); };
-    const del = document.getElementById('del'); if (del) del.onclick = () => { delete COL.cards[cardId]; saveCol(); viewCard(cardId); };
+    const del = document.getElementById('del'); if (del) del.onclick = () => { toggleVariant(cardId, c.set_id, sel, vs); viewCard(cardId, vk || key); };
     const sa = document.getElementById('setal'); if (sa) sa.onclick = () => { const v = document.getElementById('tg').value, t = v === '' ? null : parseFloat(v); COL.alerts[wishKey(sel, cardId)] = { card: cardId, cm: sel.cm_product_id, variant: sel.variant, target: t > 0 ? t : null, created: (al && al.created) || PRICE_DATE }; rareAdd(cardId); saveCol(); toast('Guardada en tu lista de deseos'); draw(); };
     const wt = document.getElementById('wishtg'); if (wt) wt.onclick = () => { const k = wishKey(sel, cardId);
       if (COL.alerts[k]) { delete COL.alerts[k]; saveCol(); toast('Quitada de tu lista de deseos'); }
@@ -3366,7 +3381,7 @@ function buyCandidates(src) {
     const sets = [...new Set(Object.values(COL.cards).map(x => x.set))];
     if (sets.length) {
       const rows = q(`SELECT c.card_id, c.set_id, c.local_id, c.image_base, ${NAME} name, s.region, s.card_count, COALESCE(s.name_es,s.name_en) set_name FROM cards c JOIN sets s USING(set_id)
-        WHERE s.lang IN ('es','en') AND c.set_id IN (${sets.map(() => '?').join(',')})`, sets).filter(c => !COL.cards[c.card_id] && !hiddenCard(c) && (isMasterSet(c.set_id) || inGoal(c, c.card_count || 0)));
+        WHERE s.lang IN ('es','en') AND c.set_id IN (${sets.map(() => '?').join(',')})`, sets).filter(c => !COL.cards[c.card_id] && !hiddenCard(c) && ((COL.setMode || {})[c.set_id] === 'master' || inGoal(c, c.card_count || 0)));   // aquí solo entra entero el set que hayas marcado tú como máster
       const vm = variantsOf(rows.map(r => r.card_id));
       rows.forEach(c => { const v = bestBaseV(vm[c.card_id]); const p = v && vPrice(v); if (!p) return;
         out.push({ k: 'c:' + c.card_id, src: 'sets', rank: 1e6, col: 's:' + c.set_id, colName: c.set_name, cardId: c.card_id, cm: v.cm_product_id, rev: isRevHolo(v), name: c.name, sub: `${c.set_name} · ${c.local_id}`, price: p, route: '#/card/' + encodeURIComponent(c.card_id), link: cmLink(v, c),
@@ -3891,7 +3906,7 @@ function viewSearch() {
     const setsHtml = setHits.length ? `<div class="list" style="margin-bottom:12px">${setHits.map(h => `<a class="item" href="#/set/${encodeURIComponent(h.set_id)}"><div class="col" style="flex:1;min-width:0"><b class="ell">${esc(h.name)}</b><span class="muted">${h.lang === 'es' ? 'Español' : h.lang === 'ja' ? 'Japonés' : 'Inglés'} · ${h.n} cartas${h.release_date ? ' · ' + esc(h.release_date.slice(0, 4)) : ''}</span></div>${abbrTag(h.abbr)}</a>`).join('')}</div>` : '';
     const vm = variantsOf(rows.map(r => r.card_id));
     const ds = dexSearch(searchQ).slice(0, 6), dexHtml = ds.length ? `<div class="chips" style="margin-bottom:12px">${ds.map(d => `<a class="chip" href="#/dex/${d}">${ico('dex', 14)}Todas las de ${esc(dexName(d, ''))}</a>`).join('')}</div>` : '';
-    document.getElementById('res').innerHTML = dexHtml + setsHtml + (rows.length ? '<div class="list">' : '') + rows.map(r => `<a class="item" href="#/card/${encodeURIComponent(r.card_id)}">${img(r.image_base, 'thumb', '', r.card_id)}<div class="col" style="flex:1"><b>${esc(r.name)} ${COL.cards[r.card_id] ? '<span class="up">✓</span>' : ''}</b><span class="muted">${esc(r.set_name)} · ${esc(r.local_id)}${r.rarity && r.rarity !== 'None' ? ' · ' + esc(r.rarity) : ''}${LANG_TAG[r.lang] ? ' · ' + LANG_TAG[r.lang][0] : ''}</span></div><b>${eur(cheapest(vm[r.card_id], r.card_id))}</b></a>`).join('') + (rows.length ? '</div>' : setHits.length ? '' : '<p class="muted">Sin resultados.</p>');
+    document.getElementById('res').innerHTML = dexHtml + setsHtml + (rows.length ? '<div class="list">' : '') + rows.flatMap(r => { const ks = ownedKeys(r.card_id, vm[r.card_id]); return versionsOf(r, vm[r.card_id]).map(v => `<a class="item" href="${esc(cardRoute(r.card_id, vkey(v)))}">${img(r.image_base, 'thumb', '', r.card_id)}<div class="col" style="flex:1"><b>${esc(r.name)} ${ks.has(vkey(v)) ? '<span class="up">✓</span>' : ''}</b><span class="muted">${esc(r.set_name)} · ${esc(r.local_id)}${r.rarity && r.rarity !== 'None' ? ' · ' + esc(r.rarity) : ''}${LANG_TAG[r.lang] ? ' · ' + LANG_TAG[r.lang][0] : ''}${v && v.variant ? ' · <b>' + esc(vLabel(v)) + '</b>' : ''}</span></div><b>${eur(v ? vPrice(v) : manualOf(r.card_id))}</b></a>`); }).join('') + (rows.length ? '</div>' : setHits.length ? '' : '<p class="muted">Sin resultados.</p>');
   };
   inp.oninput = () => { clearTimeout(t); t = setTimeout(run, 200); };
   run();
@@ -4125,7 +4140,7 @@ function route() {
     else if (a === 'set') viewSet(b);
     else if (a === 'illustrators') viewIllustrators();
     else if (a === 'illustrator') viewIllustrator(b);
-    else if (a === 'card') viewCard(b);
+    else if (a === 'card') viewCard(b, h.split('/')[3]);
     else if (a === 'ocard') viewOrdenCard(b, h.split('/')[3]);
     else if (a === 'search') viewSearch();
     else if (a === 'alerts' || a === 'wish') viewWishlist();
@@ -4177,13 +4192,15 @@ function relinkCol() {
   const ids = [...new Set([...Object.keys(COL.cards || {}), ...Object.keys(M), ...Object.keys(S), ...Object.values(A).map(a => a && a.card), ...B.map(p => p && p.card)].filter(Boolean))];
   if (!ids.length) return false;
   const vm = variantsOf(ids); let n = 0;
-  const to = (id, cm, variant) => { const vs = vm[id]; if (!cm || !vs || !vs.length || vs.some(v => v.cm_product_id === cm)) return null; return vs.find(v => (v.variant || '') === (variant || '')) || vs[0]; };
+  const to = (id, cm, variant) => { const vs = vm[id]; if (!cm || !vs || !vs.length) return null;
+    const same = vs.filter(v => v.cm_product_id === cm);   // el producto está bien, pero la versión estaba sin tipo: pasa a la básica
+    if (same.length) return same.some(v => (v.variant || '') === (variant || '')) ? null : same[0]; return vs.find(v => (v.variant || '') === (variant || '')) || vs[0]; };
   const fix = (id, e) => { const v = e && to(id, e.cm, e.variant); if (v) { e.cm = v.cm_product_id; e.variant = v.variant; n++; } return v; };
   for (const [id, e] of Object.entries(COL.cards || {})) fix(id, e);
   for (const [id, e] of Object.entries(S)) fix(id, e);
   B.forEach(p => { if (p && p.card) fix(p.card, p); });
   for (const [k, a] of Object.entries(A)) if (a && a.card && fix(a.card, a)) { const nk = wishKey({ cm_product_id: a.cm, variant: a.variant }, a.card); delete A[k]; if (!A[nk]) A[nk] = a; }
-  for (const [id, m] of Object.entries(M)) for (const k of Object.keys(m || {})) { const [cm, variant] = k.split('|'), v = to(id, +cm, variant); if (v) { delete m[k]; m[vkey(v)] = 1; n++; } }
+  for (const [id, m] of Object.entries(M)) for (const k of Object.keys(m || {})) { const [cm, variant] = k.split('|'), v = (vm[id] || []).some(x => vkey(x) === k) ? null : to(id, +cm, variant) || (vm[id] || []).find(x => x.cm_product_id === +cm && (x.variant || '') === (variant || '')); if (v) { delete m[k]; m[vkey(v)] = 1; n++; } }
   if (n) saveCol();
   return n > 0;
 }
