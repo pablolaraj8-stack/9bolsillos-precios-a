@@ -802,8 +802,8 @@ const NAME = 'COALESCE(CASE WHEN en9(c.card_id) THEN c.name_en END,c.name_es,c.n
 let setsFilter = 'es', setsQuery = '', moneyDraw = 0;
 const ILL_LANG = 'ja';
 let SETS_LANG = (() => { try { const l = localStorage.getItem('9b.setsLang'); return ['es', 'en', 'ja'].includes(l) ? l : 'es'; } catch (e) { return 'es'; } })();
-// Por defecto cada set se ve entero, versión a versión (máster set); «Base» se elige set a set
-const isMasterSet = id => (COL.setMode || {})[id] !== 'base';
+// Por defecto cada set es Base (numeración oficial + tus ★); solo son máster los que marques tú, set a set
+const isMasterSet = id => (COL.setMode || {})[id] === 'master';
 const versionsOf = (c, vs, stamps) => uniqVariants(vs).filter(v => (stamps || !(v && v.stamp)) && !hiddenVariant(c, v));
 const cardRoute = (id, k) => '#/card/' + encodeURIComponent(id) + (k && k !== 'std' ? '/' + encodeURIComponent(k) : '');
 // Modo base: el objetivo es la numeración oficial del set (001 a card_count), una de cada y sin reverse,
