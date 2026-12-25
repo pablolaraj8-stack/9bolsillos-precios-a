@@ -58,11 +58,14 @@ const LOGO_ERR = "var l=(this.dataset.fb||'').split('|').filter(Boolean);if(l.le
 // Enlace a Cardmarket: listado de singles del set de la carta, filtrado por su nombre
 // Enlace a Cardmarket: la carta en su ficha, filtrada por idioma (español en sets, japonés en lo asiático) y estado mínimo
 const CM_LANG = { int: 4, asia: 7 }, CM_COND = { MT: 1, NM: 2, EX: 3, GD: 4, LP: 5, PL: 6, PO: 7 };
-const cmCond = () => { try { return localStorage.getItem('cm_cond') || 'NM'; } catch (e) { return 'NM'; } };
+// Estado mínimo: Excellent o mejor (clave nueva, para que no mande el NM que hubiera guardado antes)
+const cmCond = () => { try { return localStorage.getItem('cm_cond_min') || 'EX'; } catch (e) { return 'EX'; } };
+const COND_NAME = { MT: 'Mint', NM: 'Near Mint', EX: 'Excellent', GD: 'Good', LP: 'Light Played', PL: 'Played', PO: 'Poor' };
+const condTxt = c => c === 'ANY' || c === 'PO' ? 'cualquier estado' : c === 'MT' ? 'Mint' : (COND_NAME[c] || c) + ' o mejor';
 // Idioma de las cartas asiáticas que no son japonesas: código de 9B, nombre y número de idioma en Cardmarket (sin número: sin filtro)
 const ASIA = { ja: ['JP', 'japonés', 7], 'zh-cn': ['ZH', 'chino', 6], 'zh-tw': ['ZH', 'chino tradicional', 11], ko: ['KO', 'coreano', 10], id: ['ID', 'indonesio'], th: ['TH', 'tailandés'] };
 const asiaOf = id => { const r = id && q('SELECT s.lang FROM cards c JOIN sets s USING(set_id) WHERE card_id=?', [id])[0]; return (r && ASIA[r.lang]) || ASIA.ja; };
-const cmFilter = (region, en, id) => `${region === 'asia' && !asiaOf(id)[2] ? '' : `language=${en ? 1 : region === 'asia' ? asiaOf(id)[2] : (CM_LANG[region] || 4)}&`}minCondition=${CM_COND[cmCond()] || 2}`;
+const cmFilter = (region, en, id) => `${region === 'asia' && !asiaOf(id)[2] ? '' : `language=${en ? 1 : region === 'asia' ? asiaOf(id)[2] : (CM_LANG[region] || 4)}&`}minCondition=${CM_COND[cmCond()] || 3}`;
 // Cardmarket solo acepta sin sesión la dirección "bonita" de la carta (…/Singles/Set/Carta-V3-CRI116). 9B la aprende del Atajo.
 const toSafari = u => (/iPad|iPhone|iPod/.test(navigator.userAgent) ? u.replace(/^https:\/\//, 'x-safari-https://') : u);   // en iPhone, abrir en Safari (donde tienes la sesión), no en el navegador interno
 // Producto sellado: …/es/Pokemon/Products/<Categoría>/<Nombre> (dirección que Cardmarket abre sin sesión), solo ofertas en español
@@ -387,13 +390,13 @@ const realOf = (cm, rev) => cm ? (COL.real || {})[realKey(cm, rev)] || null : nu
 const realAge = r => r ? Math.max(0, Math.round((Date.now() - new Date(r.d + 'T12:00:00')) / 864e5)) : null;
 const realFresh = r => r && realAge(r) <= REAL_DAYS;
 const ageTxt = n => n === 0 ? 'hoy' : n === 1 ? 'ayer' : `hace ${n} días`;
-function realLabel(r) { return r ? `Oferta más baja ${r.l || 'ES'} (${r.c === 'ANY' ? 'cualquier estado' : (r.c || 'NM') + ' o mejor'}) · ${ageTxt(realAge(r))}` : ''; }
+function realLabel(r) { return r ? `Oferta más baja ${r.l || 'ES'} (${condTxt(r.c || 'NM')}) · ${ageTxt(realAge(r))}` : ''; }
 // Guardar a mano la oferta más baja que ves en Cardmarket (vacío o 0 = quitar el precio real)
 function saveReal(cm, rev, lang, txt) {
   const k = realKey(cm, rev), p = parseFloat(String(txt || '').replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
   COL.real ||= {};
   if (!(p > 0)) { if (COL.real[k]) { delete COL.real[k]; saveCol(); toast('Precio real quitado'); } return false; }
-  COL.real[k] = { p: Math.round(p * 100) / 100, d: todayISO(), l: lang, c: 'NM' }; saveCol(); toast('Precio real guardado: ' + eur(COL.real[k].p)); return true;
+  COL.real[k] = { p: Math.round(p * 100) / 100, d: todayISO(), l: lang, c: cmCond() }; saveCol(); toast('Precio real guardado: ' + eur(COL.real[k].p)); return true;
 }
 function askRealPrice(cm, rev, lang, after) { realSheet({ cm, rev, lang, after }, false); }
 // Hoja para escribir el precio. Se abre sola al volver de Cardmarket (armAskReal) o con el botón ✏️
@@ -410,7 +413,7 @@ function realSheet(a, back) {
   const cur = (COL.real || {})[realKey(a.cm, a.rev)], lg = a.lang === 'EN' ? 'inglés' : (Object.values(ASIA).find(x => x[0] === a.lang) || [])[1] || 'español';
   const d = document.createElement('div'); d.className = 'rsheet';
   d.innerHTML = `<div class="rsbox" role="dialog" aria-label="Precio real"><b style="font-size:18px">${back ? '¿Cuál era la oferta más baja?' : 'Precio real'}</b>
-    <span class="muted">En ${lg}${a.rev ? ', reverse holo' : ''}, la más barata que has visto en Cardmarket.</span>
+    <span class="muted">En ${lg}${a.rev ? ', reverse holo' : ''}, en estado ${condTxt(cmCond())}, la más barata que has visto en Cardmarket.</span>
     <div class="row" style="gap:8px;align-items:center"><input id="rsin" type="text" inputmode="decimal" placeholder="Ej.: 115,00" value="${cur ? String(cur.p).replace('.', ',') : ''}" style="flex:1;font-size:22px"><b style="font-size:20px">€</b></div>
     <div class="row" style="gap:8px"><button class="btn" id="rsok" style="flex:1">Guardar</button><button class="btn sec" id="rsno">${back ? 'Ahora no' : 'Cancelar'}</button></div>
     ${cur ? '<button class="pill" id="rsdel" style="align-self:flex-start;font-size:13px">Quitar mi precio real</button>' : ''}</div>`;
@@ -1893,7 +1896,7 @@ function viewCard(cardId) {
       ${sel ? `<div class="card col" style="gap:12px"><b>Cardmarket${hol ? ' · reverse holo' : ''}</b><div class="kpis">
         <div><span>Mínimo</span><b>${eur(hol ? sel.low_holo : sel.low)}</b></div><div><span>Tendencia</span><b>${eur(hol ? sel.trend_holo : sel.trend)}</b></div>
         <div><span>Media 7 días</span><b>${eur(hol ? sel.avg7_holo : sel.avg7)}</b></div><div><span>Media 30 días</span><b>${eur(hol ? sel.avg30_holo : sel.avg30)}</b></div></div>
-        <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? asiaOf(cardId)[1] : en ? 'inglés' : 'español'} y desde estado ${cmCond()}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
+        <span class="muted" style="font-size:12px;display:block;margin-top:8px">El botón de Cardmarket abre las ofertas de esta carta en ${c.region === 'asia' ? asiaOf(cardId)[1] : en ? 'inglés' : 'español'} en estado ${condTxt(cmCond())}. El estado mínimo se cambia en Ajustes.</span></div>` : ''}
       ${uv.length > 1 ? `<div class="card col" style="gap:8px"><b>Versiones para el máster set</b>${uv.map((v, i) => { const hv = (COL.hide || {})[cardId + '|' + vkey(v)]; return `<div class="row" style="min-height:40px;${hv ? 'opacity:.45' : ''}"><label class="row" style="flex:1;cursor:pointer"><input type="checkbox" data-mv="${i}" ${ok.has(vkey(v)) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#3DDC97"><span style="flex:1">${esc(v ? vLabel(v) : 'Estándar')}${v && v.notEs ? ' <span class="muted">(no sale en español)</span>' : ''}${v && v.stamp ? ' <span class="muted">(promo con sello, fuera del máster set)</span>' : ''}</span><b>${eur(vPrice(v))}</b></label><button class="pill" style="font-size:12px;min-height:34px" data-hv="${i}">${hv ? 'Mostrar' : 'No existe'}</button></div>`; }).join('')}</div>` : ''}
       ${e && other ? `<button class="pill" id="mvlang" style="align-self:flex-start;font-size:13px">La mía es ${en ? 'española: pasarla a español' : 'inglesa: pasarla a inglés'}</button>` : ''}
       <button class="pill" id="hidecard" style="align-self:flex-start;font-size:13px">${(COL.hide || {})[cardId] ? 'Volver a mostrar esta carta en el set' : 'Ocultar esta carta del set'}</button>
@@ -3626,7 +3629,7 @@ function calBanner() {
 /* ---------- recibir un precio del Atajo: #/precio?cm=886509&p=115.00&l=ES&c=NM&r=0 ---------- */
 function viewRecvPrice(qs) {
   const P = new URLSearchParams(qs || ''), cm = parseInt(P.get('cm'), 10), price = parseFloat(String(P.get('p') || '').replace(/\./g, '').replace(',', '.')) || parseFloat(P.get('p'));
-  const rev = P.get('r') === '1', l = (P.get('l') || 'ES').toUpperCase(), c = (P.get('c') || 'NM').toUpperCase();
+  const rev = P.get('r') === '1', l = (P.get('l') || 'ES').toUpperCase(), c = (P.get('c') || cmCond()).toUpperCase();
   const back = '<a href="#/" class="btn" style="align-self:flex-start">Ir a 9Bolsillos</a>';
   if (!cm || !(price > 0)) { $view.innerHTML = `<div class="stack"><h1>No he podido leer el precio</h1><p class="muted">Abre la carta en Cardmarket (desde el botón ↗ de 9B), espera a que se vean las ofertas y vuelve a usar el Atajo.</p>${back}</div>`; return; }
   const today = todayISO(), entry = { p: Math.round(price * 100) / 100, d: today, l, c };
@@ -3908,7 +3911,7 @@ function viewSettings() {
       <label class="btn sec" style="display:flex;align-items:center;justify-content:center;cursor:pointer">Cargar base de datos nueva<input type="file" id="dbf" accept=".db" hidden></label></div>
     <div class="card col" style="gap:10px"><b>Estado mínimo en Cardmarket</b>
       <div class="seg" role="group">${Object.keys(CM_COND).map(k => `<button class="${cmCond() === k ? 'on' : ''}" data-cond="${k}">${k}</button>`).join('')}</div>
-      <span class="muted">El botón "Ver en Cardmarket" abre las ofertas desde este estado, en el idioma de cada carta.</span></div>
+      <span class="muted">El botón "Ver en Cardmarket" abre las ofertas en estado ${condTxt(cmCond())}, en el idioma de cada carta. El precio real que apuntes se guarda con este estado.</span></div>
     <div class="card col" style="gap:10px"><b>Precio que usa la app</b>
       <div class="pills"><button class="pill ${PRICE_MODE === 'trend' ? 'on' : ''}" data-pm="trend">Tendencia</button><button class="pill ${PRICE_MODE === 'low' ? 'on' : ''}" data-pm="low">Oferta más baja</button></div>
       <span class="muted">"Oferta más baja" es el anuncio más barato publicado en Cardmarket, de cualquier idioma y estado, tal como estaba de madrugada. "Tendencia" es el precio medio de venta reciente, más estable. Los gráficos de evolución siempre usan la tendencia.</span></div>
@@ -3929,7 +3932,7 @@ function viewSettings() {
   $view.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { PRICE_MODE = b.dataset.pm; try { localStorage.setItem('9b.priceMode', PRICE_MODE); } catch (e) {} toast(PRICE_MODE === 'low' ? 'Usando la oferta más baja' : 'Usando la tendencia'); viewSettings(); });
   document.getElementById('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(Object.assign({}, COL, { images: CUSTOM_IMG }), null, 1)], { type: 'application/json' })); a.download = `9bolsillos-coleccion-${new Date().toISOString().slice(0, 10)}.json`; a.click(); };
   document.getElementById('imp').onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { const c = JSON.parse(await f.text()); if (!c.cards) throw new Error('formato'); if (!confirm('Esto sustituye tu colección actual por la de la copia. ¿Seguir?')) return; const imgs = c.images || {}; delete c.images; COL = Object.assign({ sealed: {}, alerts: {}, illustrators: {}, purchases: [], sell: {}, master: {}, extra: {} }, c); saveCol(); for (const [k, v] of Object.entries(imgs)) { CUSTOM_IMG[k] = v; await idbPut('img:' + k, v); } toast('Colección importada'); viewSettings(); } catch (e) { alert('Archivo no válido'); } };
-  $view.querySelectorAll('[data-cond]').forEach(b => b.onclick = () => { try { localStorage.setItem('cm_cond', b.dataset.cond); } catch (e) {} viewSettings(); });
+  $view.querySelectorAll('[data-cond]').forEach(b => b.onclick = () => { try { localStorage.setItem('cm_cond_min', b.dataset.cond); } catch (e) {} viewSettings(); });
 }
 
 function viewWelcome(msg) {
