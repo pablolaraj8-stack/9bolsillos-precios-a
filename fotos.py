@@ -76,7 +76,7 @@ def main():
         prev = {}
     con = sqlite3.connect(a.db)
     sets = [dict(zip(("id", "region", "lang", "es", "en", "ja", "local", "rd", "n"), r)) for r in con.execute(
-        "SELECT set_id, region, lang, name_es, name_en, name_ja, name_local, release_date, card_count FROM sets WHERE region='int' OR lang='ja'")]
+        "SELECT set_id, region, lang, name_es, name_en, name_ja, name_local, release_date, card_count FROM sets WHERE (region='int' AND set_id NOT LIKE '%~en') OR lang='ja'")]
     ids_db = {r[0] for r in con.execute("SELECT card_id FROM cards")}
     nombres = {r[0]: {norm(x) for x in r[1:] if x} for r in con.execute("SELECT card_id, name_en, name_es, name_ja, name_local FROM cards")}
 

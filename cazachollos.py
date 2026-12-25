@@ -43,17 +43,17 @@ def core(name):
 
 
 def card_info(db, card_id, en):
-    r = db.execute("""SELECT c.name_es, c.name_en, c.local_id, s.card_count, s.region, COALESCE(s.name_es, s.name_en, '')
+    r = db.execute("""SELECT c.name_es, c.name_en, c.local_id, s.card_count, s.region, COALESCE(s.name_es, s.name_en, ''), s.lang
                       FROM cards c JOIN sets s USING(set_id) WHERE c.card_id = ?""", (card_id,)).fetchone()
     if not r or not r[1]:
         return None
-    es, eng, loc, count, region, sname = r
+    es, eng, loc, count, region, sname, lang = r
     num = re.fullmatch(r'0*(\d+)', loc or '')
     promo = 'promo' in norm(sname)
     if not num or not (count or promo):
         return None                       # sin número impreso claro no se puede reconocer bien en un anuncio
     return {'es': es or eng, 'en': eng, 'n': int(num.group(1)), 'loc': loc, 'count': None if promo else count,
-            'lang': 'JP' if region == 'asia' else 'EN' if en else 'ES'}
+            'lang': 'JP' if region == 'asia' else 'EN' if en or lang == 'en' else 'ES'}
 
 
 SPECIAL = {'1st-edition': r'1st|1a|1era|primera|first', 'shadowless': 'shadowless', 'unlimited': '', 'masterball': r'master ?ball|masterball',

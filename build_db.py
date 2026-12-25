@@ -278,7 +278,6 @@ CREATE TABLE cm_products(
 CREATE TABLE cm_extra(
   cm_product_id INTEGER PRIMARY KEY, name TEXT, illustrator TEXT, ref_card_id TEXT, cm_expansion_id INTEGER, date_added TEXT);
 CREATE INDEX idx_extra_ill ON cm_extra(illustrator COLLATE NOCASE);
-CREATE TABLE card_only(card_id TEXT PRIMARY KEY);
 CREATE TABLE card_variants(
   card_id TEXT REFERENCES cards(card_id), cm_product_id INTEGER, variant TEXT, subtype TEXT, stamp TEXT,
   ambiguous INTEGER DEFAULT 0, foil TEXT, langs TEXT);
@@ -390,26 +389,6 @@ def add_ja_and_dates(sets, cards):
     for cid, cm in d["enlaces"].items():
         if cid in ids and not ids[cid]["variants"]:
             ids[cid]["variants"] = [(cm, "normal", None, None, None, None)]
-    # Cartas que solo existen en otro país (datos/cartas_otras.json): se apuntan en card_only para mostrarlas en «Otros»
-    o, by = json.load(open(os.path.join(base, "cartas_otras.json"), encoding="utf-8")), {s["set_id"]: s for s in sets}
-    for s in o["sets"]:
-        x = by.get(s["set_id"])
-        if x is None:
-            sets.append(dict(set_id=s["set_id"], region="asia", serie=s["serie"], serie_id=s["serie"], lang=s["lang"], name_es=None, name_en=s["name_en"],
-                             name_ja=None, release=s["release"], count=s["count"], cm_exp=s["cm_exp"], abbr=None, name_local=s["name_local"]))
-        else:   # TCGdex tiene el set, a veces sin nombre legible, fecha ni expansión
-            for a, b in (("name_en", "name_en"), ("release", "release"), ("cm_exp", "cm_exp"), ("count", "count")):
-                for y in sets:   # el mismo código puede venir en varios idiomas
-                    if y["set_id"] == s["set_id"]:
-                        y[a] = y.get(a) or s[b]
-    only = []
-    for c in o["cards"]:
-        cid = f'{c["set_id"]}-{c["local"]}'
-        only.append(cid)
-        if cid not in ids:
-            cards.append(dict(card_id=cid, set_id=c["set_id"], local=c["local"], name_es=None, name_en=c["name"], name_ja=None, rarity=None,
-                              dex=c["dex"], name_local=None, illustrator=c["illustrator"], ptype=c["ptype"], kind="Pokemon", image=None, sig=None,
-                              released=c.get("released"), variants=[(c["cm"], "normal", None, None, None, None)] if c.get("cm") else []))
     f, m = json.load(open(os.path.join(base, "promos_fechas.json"), encoding="utf-8")), 0
     lang = {}
     for s in sets:
@@ -419,8 +398,34 @@ def add_ja_and_dates(sets, cards):
             r = f[c["set_id"]].get(re.sub(r"^[A-Z]*0*(?=\d)", "", c["local"]))
             if r:
                 c["released"] = r; m += 1
-    print("Cartas japonesas añadidas:", n, "| exclusivas de otros países:", len(only), "| promos con su fecha:", m)
-    return only
+    print("Cartas japonesas añadidas:", n, "| promos con su fecha:", m)
+
+
+def split_languages(db):
+    """Español e inglés por separado (datos/idiomas.json). Un set que salió en los dos idiomas queda como <set> (español, con su
+    fecha en España) y <set>~en (inglés); uno que no salió en español queda solo en inglés con su código de siempre."""
+    d = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "idiomas.json"), encoding="utf-8"))
+    dos = solo = fuera = 0
+    for sid, name_es in db.execute("SELECT set_id, name_es FROM sets WHERE region='int'").fetchall():
+        if sid in d["solo_fr"]:
+            db.execute("UPDATE sets SET lang='fr' WHERE set_id=?", (sid,)); continue
+        n_es = db.execute("SELECT COUNT(name_es) FROM cards WHERE set_id=?", (sid,)).fetchone()[0]
+        if not (sid in d["es"] or (sid not in d["solo_en"] and name_es and n_es)):
+            db.execute("UPDATE sets SET lang='en', name_es=NULL WHERE set_id=?", (sid,))
+            db.execute("UPDATE cards SET name_es=NULL WHERE set_id=?", (sid,)); solo += 1; continue
+        db.execute("""INSERT INTO sets SELECT set_id||'~en', region, serie, NULL, name_en, name_ja, release_date, card_count, cm_expansion_id, 'en', name_local, abbr
+                      FROM sets WHERE set_id=?""", (sid,))
+        db.execute("""INSERT INTO card_variants SELECT c.set_id||'~en-'||c.local_id, v.cm_product_id, v.variant, v.subtype, v.stamp, v.ambiguous, v.foil, v.langs
+                      FROM card_variants v JOIN cards c USING(card_id) WHERE c.set_id=?""", (sid,))
+        db.execute("""INSERT INTO cards SELECT set_id||'~en-'||local_id, set_id||'~en', local_id, NULL, name_en, name_ja, rarity, dex_id, image_base, name_local, illustrator, kind, ptype, released
+                      FROM cards WHERE set_id=?""", (sid,))
+        if sid in d["es"]:
+            db.execute("UPDATE sets SET release_date=? WHERE set_id=?", (d["es"][sid], sid))
+        if sid in d["promos"]:   # promos: no todas salieron en español
+            db.execute("DELETE FROM card_variants WHERE card_id IN (SELECT card_id FROM cards WHERE set_id=? AND name_es IS NULL)", (sid,))
+            fuera += db.execute("DELETE FROM cards WHERE set_id=? AND name_es IS NULL", (sid,)).rowcount
+        dos += 1
+    print(f"Idiomas: {dos} sets en español e inglés, {solo} solo en inglés, {fuera} promos sin versión española")
 
 
 def main():
@@ -445,8 +450,7 @@ def main():
     xs = [x for x in xs if x["set_id"] not in have]   # en cuanto TCGdex lo tenga, manda TCGdex
     keep = {x["set_id"] for x in xs}
     sets += xs; cards += [c for c in xc if c["set_id"] in keep]
-    only = add_ja_and_dates(sets, cards)
-    db.executemany("INSERT OR IGNORE INTO card_only VALUES (?)", [(x,) for x in only])
+    add_ja_and_dates(sets, cards)
     db.executemany("INSERT OR IGNORE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                    [(s["set_id"], s["region"], s["serie"], s["name_es"], s["name_en"], s["name_ja"],
                      s["release"], s["count"], s["cm_exp"], s["lang"], s.get("name_local"), s.get("abbr")) for s in sets])
@@ -548,6 +552,7 @@ def main():
     print(apply(db, a.prices))
     date, n = db.execute("SELECT value FROM meta WHERE key='prices_date'").fetchone()[0], db.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
     db.execute("INSERT OR REPLACE INTO meta VALUES ('built_from', 'TCGdex cards-database (MIT) + Cardmarket price guide')")
+    split_languages(db)
     import datetime as _dt
     db.execute("INSERT OR REPLACE INTO meta VALUES ('built_at', ?)", (_dt.datetime.now(_dt.timezone.utc).strftime('%Y%m%d%H%M'),))
     db.commit()

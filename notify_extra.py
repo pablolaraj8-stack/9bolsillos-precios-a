@@ -359,7 +359,7 @@ def radar(db, d):
         return []
     q = f"""SELECT c.card_id, COALESCE(c.name_es, c.name_en), COALESCE(s.name_es, s.name_en), v.variant, p.trend, p.avg30, p.trend_holo, p.avg30_holo
         FROM cards c JOIN sets s USING(set_id) JOIN card_variants v ON v.card_id = c.card_id JOIN prices p ON p.cm_product_id = v.cm_product_id
-        WHERE s.lang = 'es' AND c.set_id IN ({','.join('?' * len(sets))})"""
+        WHERE s.lang IN ('es', 'en') AND c.set_id IN ({','.join('?' * len(sets))})"""
     best = {}
     for cid, n, sn, var, tr, a30, trh, a30h in db.execute(q, list(sets)):
         if cid in cards:

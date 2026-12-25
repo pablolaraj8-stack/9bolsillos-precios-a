@@ -98,7 +98,7 @@ def completar(db_path, out_dir, propios=None, primero=(), ch_logos=None):
 
     con = sqlite3.connect(db_path)
     sets = con.execute("""SELECT s.set_id, s.lang, COALESCE(s.name_es, s.name_local, s.name_en, s.name_ja, s.set_id), s.name_en, s.name_ja, s.name_local, s.release_date, s.card_count,
-        (SELECT image_base FROM cards c WHERE c.set_id = s.set_id AND image_base IS NOT NULL LIMIT 1) FROM sets s""").fetchall()
+        (SELECT image_base FROM cards c WHERE c.set_id = s.set_id AND image_base IS NOT NULL LIMIT 1) FROM sets s WHERE s.set_id NOT LIKE '%~en'""").fetchall()
     con.close()
 
     # Listas de sets con logo, una petición por idioma
@@ -146,7 +146,7 @@ def completar(db_path, out_dir, propios=None, primero=(), ch_logos=None):
             if "/en/" in d and lang == "es":
                 c.append(d.replace("/en/", "/es/") + "/logo.webp")
             c.append(d + "/logo.webp")
-        if lang == "es":
+        if lang in ("es", "en"):
             if tcg["en"].get(sid):
                 c += [tcg["en"][sid] + ".webp", tcg["en"][sid] + ".png"]
             if ch_logos.get(sid):

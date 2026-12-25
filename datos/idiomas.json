@@ -1,0 +1,16 @@
+{
+ "_nota": "Qué sets internacionales salieron en español y cuándo. Cada uno se separa en dos: <set> (español) y <set>~en (inglés). es: fecha en España (mes o año si no se conoce el día; null = desconocida). solo_en: no salieron en español aunque TCGdex traiga nombres traducidos. Fuentes: WikiDex (lista de expansiones), Poketeca (serie DP, Platino y HGSS) y Bulbapedia. Un set nuevo con cartas en español se separa solo, con la misma fecha que el inglés. promos: solo se dejan en español las que TCGdex tiene traducidas.",
+ "es": {
+  "base1": "1999", "base2": "2000", "base3": "2000", "neo1": "2001-06", "ex1": "2004-12", "ex10": "2006", "exu": "2006", "pop3": "2006",
+  "dp1": "2007-11", "dp2": "2008-06", "dp3": "2008-09", "dp4": "2009-01", "dp6": "2009-05", "dp7": "2009-10", "pl1": "2009-12", "hgss1": "2010-09", "hgss2": "2011-02-07",
+  "bw1": "2011-05-25", "bw2": "2011-09-28", "bw3": "2012-02-08", "bw4": "2012-05", "bw6": "2012-10-01", "bw7": "2013-02-01", "bw8": "2013-05-01", "bw9": "2013-09-19",
+  "xy2": "2014-05-14", "xy3": "2014-09-01", "xy7": "2015-09-01", "g1": "2016-05-18", "xy11": "2016-09-01",
+  "sm2": "2017-05-18", "sm3.5": "2017-10-31", "det1": "2019-04-26", "sm11": "2019-08-12", "sm115": "2019-11-01", "sma": "2019-11-01",
+  "swsh5": "2021-04-02", "swsh7": "2021-09-10", "cel25": "2021-11-04", "cel25cc": "2021-11-04", "swsh8": "2021-11-19", "swsh10.5": "2022-08-12",
+  "tk-sm-l": null, "tk-sm-r": null,
+  "2011bw": "2012-01", "2012bw": "2012-11", "2016xy": "2016-08-19", "2017sm": "2017-09", "2021swsh": "2021-10-15", "2022swsh": "2022-10-21", "2023sv": "2023-09-26", "2024sv": "2025-01-17", "mcd26": null
+ },
+ "solo_en": ["bw5", "bw10", "xy0", "mfb", "tk-bw-e", "tk-bw-z", "tk-xy-n", "tk-xy-sy", "tk-xy-b", "tk-xy-w", "tk-xy-latia", "tk-xy-latio", "tk-xy-p", "tk-xy-su"],
+ "solo_fr": ["2018sm-fr", "2019sm-fr"],
+ "promos": ["smp", "swshp", "svp", "mep"]
+}

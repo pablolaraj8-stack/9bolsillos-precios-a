@@ -73,7 +73,7 @@ def collectholo_fill():
         by_date.setdefault(((x.get("release_date") or "").replace("/", "-"), x.get("total")), x)
     con = sqlite3.connect(a.db)
     logos, imgs, recent = {}, {}, []
-    for sid, es, en, rd, n in con.execute("SELECT set_id, name_es, name_en, release_date, card_count FROM sets WHERE lang='es'"):
+    for sid, es, en, rd, n in con.execute("SELECT set_id, name_es, name_en, release_date, card_count FROM sets WHERE region='int' AND set_id NOT LIKE '%~en'"):
         x = by_name.get(norm(es)) or by_name.get(norm(en)) or by_date.get((rd, n))
         if not x: continue
         logo = (x.get("images") or {}).get("logo")
@@ -120,8 +120,6 @@ try:
             if _c.get("img"): _imgs.setdefault(f'{_s["set_id"]}-{_c["local"]}', _c["img"])
     _ja = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "cartas_ja.json"), encoding="utf-8"))
     for _c in _ja["cards"]:   # cartas japonesas que TCGdex no tiene
-        if _c.get("img"): _imgs.setdefault(f'{_c["set_id"]}-{_c["local"]}', _c["img"])
-    for _c in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "cartas_otras.json"), encoding="utf-8"))["cards"]:   # exclusivas de otros países
         if _c.get("img"): _imgs.setdefault(f'{_c["set_id"]}-{_c["local"]}', _c["img"])
     for _k, _u in _ja.get("fotos", {}).items():   # cartas que TCGdex tiene pero aún sin foto
         _imgs.setdefault(_k, _u)
