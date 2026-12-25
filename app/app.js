@@ -388,20 +388,40 @@ const realKey = (cm, rev) => cm + (rev ? '|r' : '');
 const realCm = v => !v || !v.cm_product_id ? null : (v.ambiguous || String(v.card_id).includes('~en-')) && v.card_id ? v.cm_product_id + '@' + v.card_id : v.cm_product_id;
 const realOf = (cm, rev) => cm ? (COL.real || {})[realKey(cm, rev)] || null : null;
 const realAge = r => r ? Math.max(0, Math.round((Date.now() - new Date(r.d + 'T12:00:00')) / 864e5)) : null;
-const realFresh = r => r && realAge(r) <= REAL_DAYS;
+const realFresh = r => r && r.p > 0 && realAge(r) <= REAL_DAYS;
+// Apuntaste que no había ninguna oferta (con o sin un valor tuyo al lado)
+const noOffers = r => !!(r && r.none && realAge(r) <= REAL_DAYS);
 const ageTxt = n => n === 0 ? 'hoy' : n === 1 ? 'ayer' : `hace ${n} días`;
-function realLabel(r) { return r ? `Oferta más baja ${r.l || 'ES'} (${condTxt(r.c || 'NM')}) · ${ageTxt(realAge(r))}` : ''; }
-// Guardar a mano la oferta más baja que ves en Cardmarket (vacío o 0 = quitar el precio real)
-function saveReal(cm, rev, lang, txt) {
-  const k = realKey(cm, rev), p = parseFloat(String(txt || '').replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
-  COL.real ||= {};
-  if (!(p > 0)) { if (COL.real[k]) { delete COL.real[k]; saveCol(); toast('Precio real quitado'); } return false; }
-  COL.real[k] = { p: Math.round(p * 100) / 100, d: todayISO(), l: lang, c: cmCond() }; saveCol(); toast('Precio real guardado: ' + eur(COL.real[k].p)); return true;
+// x: estado exacto de la oferta que viste; sin x, c es el estado mínimo con el que se buscó
+function realLabel(r) {
+  if (!r) return '';
+  const st = r.x ? (COND_NAME[r.c] || r.c) : condTxt(r.c || 'NM');
+  return r.none ? `Sin ofertas ${r.l || 'ES'} (${condTxt(r.m || r.c || 'NM')})${r.p > 0 ? ` · valor puesto a mano${r.x ? ', ' + st : ''}` : ''} · ${ageTxt(realAge(r))}`
+    : `Oferta más baja ${r.l || 'ES'} (${st}) · ${ageTxt(realAge(r))}`;
 }
-function askRealPrice(cm, rev, lang, after) { realSheet({ cm, rev, lang, after }, false); }
+const sheetPrice = txt => { const p = parseFloat(String(txt || '').replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return p > 0 ? Math.round(p * 100) / 100 : null; };
+// Guardar a mano la oferta más baja que ves en Cardmarket: precio, estado y si no hay ninguna oferta
+function saveReal(cm, rev, lang, p, cond, none) {
+  COL.real ||= {};
+  const e = { p, d: todayISO(), l: lang, c: cond || cmCond() }; if (cond) e.x = 1; if (none) { e.none = 1; e.m = cmCond(); }
+  COL.real[realKey(cm, rev)] = e; saveCol(); toast(none ? 'Guardado: sin ofertas' : 'Precio real guardado: ' + eur(p));
+}
+// Estado y «No hay ofertas»: lo comparten las dos hojas de precio
+function condPick(cond, none, label) {
+  return `${cond === false ? '' : `<div class="col" style="gap:6px"><span class="muted" style="font-size:13px">${label}</span><div class="seg condseg" role="group" aria-label="Estado">${CONDS.map(k => `<button data-sc="${k}" class="${cond === k ? 'on' : ''}" aria-pressed="${cond === k}" aria-label="${COND_NAME[k]}">${k}</button>`).join('')}</div><span class="muted" data-scn style="font-size:13px;min-height:18px">${cond ? COND_NAME[cond] : ''}</span></div>`}
+    <label class="tg"><span class="col"><b>No hay ninguna oferta</b><span class="muted" style="font-size:13px">El precio puede quedar vacío, o pon lo que crees que vale</span></span><input type="checkbox" class="sw" data-none ${none ? 'checked' : ''}></label>`;
+}
+function wireCond(d, cond) {
+  const st = { cond: cond || null, get none() { return d.querySelector('[data-none]').checked; } };
+  d.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { st.cond = st.cond === b.dataset.sc ? null : b.dataset.sc;   // tocar otra vez lo quita
+    d.querySelectorAll('[data-sc]').forEach(x => { const on = x.dataset.sc === st.cond; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    d.querySelector('[data-scn]').textContent = st.cond ? COND_NAME[st.cond] : ''; });
+  return st;
+}
+function askRealPrice(cm, rev, lang, after, sealed) { realSheet({ cm, rev, lang, after, sealed }, false); }
 // Hoja para escribir el precio. Se abre sola al volver de Cardmarket (armAskReal) o con el botón ✏️
 let ASK_REAL = null;
-function armAskReal(cm, rev, lang) { if (cm) ASK_REAL = { cm, rev, lang, at: Date.now(), hash: location.hash }; }
+function armAskReal(cm, rev, lang, sealed) { if (cm) ASK_REAL = { cm, rev, lang, sealed, at: Date.now(), hash: location.hash }; }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !ASK_REAL) return;
   const a = ASK_REAL; ASK_REAL = null;
@@ -413,41 +433,54 @@ function realSheet(a, back) {
   const cur = (COL.real || {})[realKey(a.cm, a.rev)], lg = a.lang === 'EN' ? 'inglés' : (Object.values(ASIA).find(x => x[0] === a.lang) || [])[1] || 'español';
   const d = document.createElement('div'); d.className = 'rsheet';
   d.innerHTML = `<div class="rsbox" role="dialog" aria-label="Precio real"><b style="font-size:18px">${back ? '¿Cuál era la oferta más baja?' : 'Precio real'}</b>
-    <span class="muted">En ${lg}${a.rev ? ', reverse holo' : ''}, en estado ${condTxt(cmCond())}, la más barata que has visto en Cardmarket.</span>
-    <div class="row" style="gap:8px;align-items:center"><input id="rsin" type="text" inputmode="decimal" placeholder="Ej.: 115,00" value="${cur ? String(cur.p).replace('.', ',') : ''}" style="flex:1;font-size:22px"><b style="font-size:20px">€</b></div>
+    <span class="muted">En ${lg}${a.rev ? ', reverse holo' : ''}${a.sealed ? '' : `, en estado ${condTxt(cmCond())}`}, la más barata que has visto en Cardmarket.</span>
+    <div class="row" style="gap:8px;align-items:center"><input id="rsin" type="text" inputmode="decimal" placeholder="Ej.: 115,00" value="${cur && cur.p > 0 ? String(cur.p).replace('.', ',') : ''}" style="flex:1;font-size:22px"><b style="font-size:20px">€</b></div>
+    ${condPick(a.sealed ? false : cur && cur.x ? cur.c : null, cur && cur.none, 'Estado de esa oferta (opcional)')}
     <div class="row" style="gap:8px"><button class="btn" id="rsok" style="flex:1">Guardar</button><button class="btn sec" id="rsno">${back ? 'Ahora no' : 'Cancelar'}</button></div>
-    ${cur ? '<button class="pill" id="rsdel" style="align-self:flex-start;font-size:13px">Quitar mi precio real</button>' : ''}</div>`;
+    ${cur ? `<button class="pill" id="rsdel" style="align-self:flex-start;font-size:13px">${cur.p > 0 ? 'Quitar mi precio real' : 'Quitar «sin ofertas»'}</button>` : ''}</div>`;
   document.body.appendChild(d);
+  const st = wireCond(d, cur && cur.x ? cur.c : null);
   const inp = d.querySelector('#rsin'), close = () => d.remove();
   const done = () => { if (a.after) a.after(); else if (DB && location.hash === a.hash) route(); };
   d.onclick = ev => { if (ev.target === d) close(); };
   d.querySelector('#rsno').onclick = close;
-  d.querySelector('#rsok').onclick = () => { if (saveReal(a.cm, a.rev, a.lang, inp.value)) { close(); done(); } else inp.focus(); };
+  d.querySelector('#rsok').onclick = () => { const p = sheetPrice(inp.value); if (!p && !st.none) { inp.focus(); return; } saveReal(a.cm, a.rev, a.lang, p, st.cond, st.none); close(); done(); };
   inp.onkeydown = ev => { if (ev.key === 'Enter') d.querySelector('#rsok').click(); };
-  const del = d.querySelector('#rsdel'); if (del) del.onclick = () => { saveReal(a.cm, a.rev, a.lang, ''); close(); done(); };
+  const del = d.querySelector('#rsdel'); if (del) del.onclick = () => { delete COL.real[realKey(a.cm, a.rev)]; saveCol(); toast('Quitado'); close(); done(); };
   try { inp.focus(); } catch (e) {}
 }
 // Precio puesto a mano para cartas que Cardmarket no tiene (o sin precio)
 const manualOf = id => { const m = (COL.manual || {})[id]; return m != null && m > 0 ? m : null; };
+// Estado, fecha y «sin ofertas» del precio a mano van aparte, para que COL.manual siga siendo solo el número
+const manInfo = id => (COL.manualInfo || {})[id] || null;
+function manualTag(id) {
+  const m = manualOf(id), x = manInfo(id); if (m == null && !(x && x.none)) return '';
+  return `<span class="realtag">${m != null ? '✎ Precio puesto a mano' : '✎'}${x && x.none ? (m != null ? ' · ' : ' ') + 'Sin ofertas' : ''}${x && x.c ? ' · ' + COND_NAME[x.c] : ''}${x && x.d ? ' · ' + ageTxt(realAge(x)) : ''} · <button class="linkbtn" id="mpset">Cambiar</button></span>`;
+}
+// Una versión con sello que comparte producto lleva su propio precio a mano; el resto, el de la carta
+const manKey = (id, v) => v && v.noPrice ? id + '|' + vkey(v) : id;
 function manualSheet(cardId, after) {
   document.querySelectorAll('.rsheet').forEach(x => x.remove());
-  const cur = manualOf(cardId), d = document.createElement('div'); d.className = 'rsheet';
+  const cur = manualOf(cardId), inf = manInfo(cardId), d = document.createElement('div'); d.className = 'rsheet';
   d.innerHTML = `<div class="rsbox" role="dialog" aria-label="Precio de mercado a mano"><b style="font-size:18px">Precio de mercado</b>
     <span class="muted">Cardmarket no da precio para esta carta. Pon lo que vale para ti (por ejemplo, lo que has visto en Wallapop, eBay o una tienda). Cuenta en el valor de tu colección.</span>
     <div class="row" style="gap:8px;align-items:center"><input id="mpin" type="text" inputmode="decimal" placeholder="Ej.: 12,50" value="${cur != null ? String(cur).replace('.', ',') : ''}" style="flex:1;font-size:22px"><b style="font-size:20px">€</b></div>
+    ${condPick(inf && inf.c || null, inf && inf.none, 'Estado de la carta a ese precio (opcional)')}
     <div class="row" style="gap:8px"><button class="btn" id="mpok" style="flex:1">Guardar</button><button class="btn sec" id="mpno">Cancelar</button></div>
-    ${cur != null ? '<button class="pill" id="mpdel" style="align-self:flex-start;font-size:13px">Quitar mi precio</button>' : ''}</div>`;
+    ${cur != null || inf ? '<button class="pill" id="mpdel" style="align-self:flex-start;font-size:13px">Quitar lo que puse</button>' : ''}</div>`;
   document.body.appendChild(d);
+  const st = wireCond(d, inf && inf.c);
   const inp = d.querySelector('#mpin'), close = () => d.remove();
-  const put = v => { COL.manual = COL.manual || {}; if (v == null) delete COL.manual[cardId]; else COL.manual[cardId] = v; saveCol(); close(); after(); };
+  const put = (v, x) => { COL.manual ||= {}; COL.manualInfo ||= {}; if (v == null) delete COL.manual[cardId]; else COL.manual[cardId] = v;
+    if (x) COL.manualInfo[cardId] = x; else delete COL.manualInfo[cardId]; saveCol(); close(); after(); };
   d.onclick = ev => { if (ev.target === d) close(); };
   d.querySelector('#mpno').onclick = close;
-  d.querySelector('#mpok').onclick = () => { const v = parseNum(inp.value); if (v != null && v > 0) put(Math.round(v * 100) / 100); else inp.focus(); };
+  d.querySelector('#mpok').onclick = () => { const v = sheetPrice(inp.value); if (!v && !st.none) { inp.focus(); return; } put(v, Object.assign({ d: todayISO() }, st.cond ? { c: st.cond } : {}, st.none ? { none: 1 } : {})); };
   inp.onkeydown = ev => { if (ev.key === 'Enter') d.querySelector('#mpok').click(); };
   const del = d.querySelector('#mpdel'); if (del) del.onclick = () => put(null);
   try { inp.focus(); } catch (e) {}
 }
-function vPrice(v) { if (v && v.noPrice) return null; const p = vPriceCM(v); return p != null ? p : (v && v.card_id ? manualOf(v.card_id) : null); }
+function vPrice(v) { if (v && v.noPrice) return v.card_id ? manualOf(manKey(v.card_id, v)) : null; const p = vPriceCM(v); return p != null ? p : (v && v.card_id ? manualOf(v.card_id) : null); }
 function vPriceCM(v) {
   if (!v || v.noPrice) return null;
   { const r = realOf(realCm(v), isRevHolo(v)); if (realFresh(r)) return r.p; }
@@ -1294,7 +1327,7 @@ function viewSealedItem(id) {
       <div class="col" style="gap:8px;align-items:flex-start"><div class="sdetail">${CUSTOM_IMG['sealed:' + id] ? `<img src="${CUSTOM_IMG['sealed:' + id]}" alt="" style="width:100%;height:100%;object-fit:cover">` : sealedPhoto(x) ? sealedPhotoTag(x, x.ib) : sealedArt(x, x.ib, 'sealart big')}</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;max-width:180px"><label class="pill" style="display:flex;align-items:center;cursor:pointer;font-size:13px">${CUSTOM_IMG['sealed:' + id] ? 'Cambiar foto' : 'Poner mi foto'}<input type="file" id="simg" accept="image/*" hidden></label>${CUSTOM_IMG['sealed:' + id] ? '<button class="pill" id="sdel" style="font-size:13px">Quitar</button>' : ''}</div></div>
       <div class="col" style="gap:8px;flex:1;min-width:200px"><h1>${esc(x.name)}</h1>
-        <div class="big">${eur(p)}</div>${realFresh(rl) ? `<span class="realtag">✓ ${esc(realLabel(rl).replace(/ \(.*?\)/, ''))}</span>` : `<span class="muted">${PRICE_LABEL()}</span>`}
+        <div class="big">${eur(p)}</div>${realFresh(rl) || noOffers(rl) ? `<span class="realtag">✓ ${esc(realLabel(rl).replace(/ \(.*?\)/, ''))}</span>` : `<span class="muted">${PRICE_LABEL()}</span>`}
         <div class="actions"><a class="btn cmbtn" id="scmgo" target="_blank" rel="noopener" href="${esc(cm)}">Ver en Cardmarket ${ico('external', 17)}</a>
           <button class="iconbtn lg" id="srealset" aria-label="Cambiar el precio">${ico('pencil', 20)}</button></div></div></div>
     <div class="card"><table><tr><th>Cardmarket</th><th>Mínimo</th><th>Tendencia</th><th>Media 30 d</th></tr><tr><td>Precio</td><td>${eur(x.low)}</td><td>${eur(x.trend)}</td><td>${eur(x.avg30)}</td></tr></table></div>
@@ -1309,10 +1342,10 @@ function viewSealedItem(id) {
         <div class="row"><button class="btn" id="ssave">Guardar</button><button class="btn warn" id="sdelc">Quitar</button></div>` : '<button class="btn" id="sadd">＋ Lo tengo</button>'}</div></div>`;
   const g = k => document.getElementById(k);
   if (g('sadd')) g('sadd').onclick = () => { COL.sealed[id] = { qty: 1 }; saveCol(); viewSealedItem(id); };
-  g('srealset').onclick = () => askRealPrice(+id, false, 'ES', () => viewSealedItem(id));
+  g('srealset').onclick = () => askRealPrice(+id, false, 'ES', () => viewSealedItem(id), true);
   if (!SHOPS) loadShops().then(() => { const el = document.getElementById('shops'); if (el && location.hash === '#/sealeditem/' + id) { el.innerHTML = shopsSection(x); document.getElementById('openev').innerHTML = openSection(x); } });
   wireSealedAlert(+id, () => viewSealedItem(id));
-  g('scmgo').addEventListener('click', () => armAskReal(+id, false, 'ES'));
+  g('scmgo').addEventListener('click', () => armAskReal(+id, false, 'ES', true));
   if (g('ssave')) g('ssave').onclick = () => { COL.sealed[id].qty = Math.max(1, parseInt(g('sq').value, 10) || 1); COL.sealed[id].buy = parseNum(g('sb').value); saveCol(); toast('Guardado'); viewSealedItem(id); };
   if (g('sdelc')) g('sdelc').onclick = () => { delete COL.sealed[id]; saveCol(); viewSealedItem(id); };
   if (g('simg')) g('simg').onchange = async ev => { const f = ev.target.files[0]; if (!f) return; const u = await resizeImage(f); CUSTOM_IMG['sealed:' + id] = u; await idbPut('img:sealed:' + id, u); imgsDirty = true; saveCol(); viewSealedItem(id); };
@@ -1469,8 +1502,8 @@ function viewOrdenCard(key, o) {
       <div class="row"><a href="#/illustrator/${encodeURIComponent(name)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(name)} · #${e.o} de ${E.length}</span></div>
       <div class="cardhero">${ordenImg(e, 'hero', name) || `<div class="hero" style="display:flex;align-items:center;justify-content:center;padding:12px;text-align:center">${esc(e.n)}<br>Sin foto</div>`}
         <h1>${esc(e.n)}</h1><span class="muted">${esc(e.s)} · ${esc(e.no)} · ${esc(e.d)}</span>
-        ${cmP != null ? `<div class="big">${eur(p)}</div>${realFresh(realOf(e.cm)) ? `<span class="realtag">✓ ${esc(realLabel(realOf(e.cm)))}</span>` : `<span class="muted">${PRICE_LABEL()}</span>`}`
-          : man != null ? `<div class="big">${eur(man)}</div><span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
+        ${cmP != null ? `<div class="big">${eur(p)}</div>${realFresh(realOf(e.cm)) || noOffers(realOf(e.cm)) ? `<span class="realtag">✓ ${esc(realLabel(realOf(e.cm)))}</span>` : `<span class="muted">${PRICE_LABEL()}</span>`}`
+          : manualTag(mkey) ? `<div class="big">${eur(man)}</div>${manualTag(mkey)}`
           : `<span class="muted">${e.cm ? 'Sin precio hoy en Cardmarket' : 'Sin precio: no está enlazada con Cardmarket'}</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`}
         <div class="actions"><a class="btn cmbtn" id="ocmgo" target="_blank" rel="noopener" href="${esc(cmUrl)}">Ver en Cardmarket ${ico('external', 17)}</a>
           ${e.cm ? `<button class="iconbtn lg" id="orealset" aria-label="Precio real">${ico('pencil', 20)}</button>` : ''}</div>
@@ -1860,7 +1893,7 @@ function viewCard(cardId, vk) {
   const hk = (COL.hide || {})[cardId] || uniqVariants(vs).length < 2 ? cardId : cardId + '|' + key;
   const draw = () => {
     const h = sel && !sel.noPrice ? historyFor([sel.cm_product_id]).map(r => [r.day, (isRevHolo(sel) ? r.trend_holo_c : r.trend_c)]).filter(r => r[1] != null).map(r => [r[0], r[1] / 100]) : [];
-    const pcm = vPriceCM(sel), p = pcm != null ? pcm : manualOf(cardId), hol = isRevHolo(sel);
+    const pcm = vPriceCM(sel), mk = manKey(cardId, sel), p = pcm != null ? pcm : manualOf(mk), hol = isRevHolo(sel);
     const al = sel ? COL.alerts[wishKey(sel, cardId)] : null;
     const sl = COL.sell[cardId];
     const [pc, pv] = e ? cardCost(cardId, p) : [0, 0], profit = pc ? pv - pc : null;
@@ -1874,15 +1907,14 @@ function viewCard(cardId, vk) {
       <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoStyle(c, sel)}" data-box="${artBox(c.set_date)}" `)}
         <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${en && c.name_es && c.name_es !== c.name ? `<span class="muted">${esc(c.name_es)}</span>` : !en && c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
         <span class="muted">${LANG_TAG[c.lang] ? LANG_TAG[c.lang][1] + ' ' + LANG_TAG[c.lang][2] + ' · ' : ''}${sel && sel.variant ? `<b style="color:var(--tx)">${esc(vLabel(sel))}</b> · ` : ''}${c.set_date ? 'Salió ' + (/^\d{4}-\d\d-\d\d$/.test(c.set_date) ? 'el ' : 'en ') + relDate(c.set_date, true) : 'Fecha de salida desconocida'}</span>
-        <div class="big">${eur(p)}</div>${pcm == null ? (manualOf(cardId) != null
-          ? `<span class="realtag">✎ Precio puesto a mano · <button class="linkbtn" id="mpset">Cambiar</button></span>`
-          : `<span class="muted">Cardmarket no tiene precio para esta carta.</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`) : ''}${pcm == null ? '' : (() => { const r = sel && realOf(realCm(sel), hol); return realFresh(r)
-          ? `<span class="realtag">✓ ${esc(realLabel(r))}${hol ? ' · reverse holo' : ''}</span>`
+        <div class="big">${eur(p)}</div>${pcm == null && sel && !sel.noPrice && noOffers(realOf(realCm(sel), hol)) ? `<span class="realtag">✎ ${esc(realLabel(realOf(realCm(sel), hol)))}</span>` : ''}${pcm == null ? (manualTag(mk) ? manualTag(mk)
+          : `<span class="muted">Cardmarket no tiene precio para esta carta.</span><button class="btn sec" id="mpset" style="display:flex;align-items:center;gap:8px">${ico('pencil', 17)} Poner precio de mercado a mano</button>`) : ''}${pcm == null ? '' : (() => { const r = sel && realOf(realCm(sel), hol); return realFresh(r) || noOffers(r)
+          ? `<span class="realtag">${r.none ? '✎' : '✓'} ${esc(realLabel(r))}${hol ? ' · reverse holo' : ''}</span>${realFresh(r) ? '' : `<span class="muted">El precio que ves es la ${PRICE_LABEL().replace(/^./, m => m.toLowerCase())}</span>`}`
           : `<span class="muted">${PRICE_LABEL()}${hol ? ' (reverse holo)' : ''}${c.region !== 'asia' || PRICE_MODE === 'low' ? ' · cualquier idioma' + (PRICE_MODE === 'low' ? ' y estado' : '') : ''}${r ? ` · tu precio real es antiguo (${ageTxt(realAge(r))})` : ''}</span>`; })()}
         ${sel && sel.ambiguous ? '<span class="down" style="font-size:13px">Ojo: este precio podría corresponder a otra versión de la carta.</span>' : ''}
         ${sel ? `<div class="actions"><a class="btn cmbtn" id="cmgo" target="_blank" rel="noopener" href="${cmLink(sel, c)}">Ver en Cardmarket ${ico('external', 17)}</a>
           <button class="iconbtn lg ${al ? 'wishon' : ''}" id="wishtg" aria-pressed="${!!al}" aria-label="${al ? 'Quitar de' : 'Añadir a'} tu lista de deseos">${ico('heart', 22)}</button></div>
-          ${sel.cm_product_id ? `<button class="linkbtn" id="realset" style="display:flex;align-items:center;gap:6px;font-size:13px">${ico('pencil', 14)} ${realFresh(realOf(realCm(sel), hol)) ? 'Cambiar' : 'Poner'} precio real</button>` : ''}` : ''}
+          ${sel.cm_product_id && !sel.noPrice && (pcm != null || noOffers(realOf(realCm(sel), hol))) ? `<button class="linkbtn" id="realset" style="display:flex;align-items:center;gap:6px;font-size:13px">${ico('pencil', 14)} ${realFresh(realOf(realCm(sel), hol)) || noOffers(realOf(realCm(sel), hol)) ? 'Cambiar precio real' : 'Poner precio real o sin ofertas'}</button>` : ''}` : ''}
         ${sel ? '' : '<span class="muted">Sin precio en Cardmarket</span>'}
         <div class="metarow">${c.illustrator ? `<a class="meta" href="#/illustrator/${encodeURIComponent(c.illustrator)}">${ico('brush', 16)}${esc(c.illustrator)}</a>` : ''}${albumPos ? `<span class="meta">${ico('binder', 16)}${albumPos.replace(/^📒 En tu archivador: /, '')}</span>` : ''}${dexIds.map(d => { const on = dexPickOf(d) === cardId, nm = dexName(d, ''); return `<a class="meta" href="#/dex/${d}">${ico('dex', 16)}${esc(nm)}</a><button class="meta dexb ${on ? 'on' : ''}" data-dexpick="${d}" aria-pressed="${on}">${on ? '★ En tu Pokédex' : '☆ Poner en mi Pokédex'}${dexIds.length > 1 ? ' · ' + esc(nm) : ''}</button>`; }).join('')}</div>
         <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:center"><label class="pill" style="display:flex;align-items:center;cursor:pointer;font-size:13px">${CUSTOM_IMG[cardId] ? 'Cambiar foto' : 'Poner mi foto'}<input type="file" id="cimg" accept="image/*" hidden></label>
@@ -1929,7 +1961,7 @@ function viewCard(cardId, vk) {
     const hc = document.getElementById('hidecard'); if (hc) hc.onclick = () => { COL.hide ||= {}; if (COL.hide[hk]) delete COL.hide[hk]; else COL.hide[hk] = 1; saveCol(); toast(COL.hide[hk] ? 'Oculta' : 'Visible de nuevo'); viewCard(cardId, vk); };
     const ci = document.getElementById('cimg'); if (ci) ci.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { const u = await resizeImage(f); CUSTOM_IMG[cardId] = u; await idbPut('img:' + cardId, u); imgsDirty = true; saveCol(); toast('Imagen guardada'); draw(); } catch (e) { alert(e.message); } };
     const rs = document.getElementById('realset'); if (rs) rs.onclick = () => askRealPrice(realCm(sel), hol, lgCode, draw);
-    const cg = document.getElementById('cmgo'); if (cg && sel && sel.cm_product_id) cg.addEventListener('click', () => armAskReal(realCm(sel), hol, lgCode));
+    const cg = document.getElementById('cmgo'); if (cg && sel && sel.cm_product_id && !sel.noPrice) cg.addEventListener('click', () => armAskReal(realCm(sel), hol, lgCode));
     const cu = document.getElementById('curl'); if (cu) cu.onclick = async () => { const u = prompt('Pega el enlace de una imagen de la carta (https://…)'); if (!u || !/^https:\/\//.test(u.trim())) return; CUSTOM_IMG[cardId] = u.trim(); await idbPut('img:' + cardId, u.trim()); imgsDirty = true; saveCol(); draw(); };
     const cd = document.getElementById('cdel'); if (cd) cd.onclick = async () => { delete CUSTOM_IMG[cardId]; await idbDel('img:' + cardId); imgsDirty = true; saveCol(); draw(); };
     for (const x of ['add', 'delx']) { const b = document.getElementById(x); if (b) b.onclick = () => { toggleVariant(cardId, c.set_id, sel, vs); viewCard(cardId, vk || key); }; }
@@ -1941,7 +1973,7 @@ function viewCard(cardId, vk) {
     $view.querySelectorAll('select[data-k="grader"]').forEach(el => el.onchange = () => { readCopies(); storeCopies(); draw(); });
     // Idioma, estado, lo que pagaste y el valor se guardan solos al cambiarlos
     $view.querySelectorAll('[data-cp]:not([data-k="grader"])').forEach(el => el.onchange = () => { readCopies(); storeCopies(); if (/^(buy|gval)$/.test(el.dataset.k)) setTimeout(() => { if ($view.contains(el)) draw(); }, 0); else toast('Guardado'); });
-    const mps = document.getElementById('mpset'); if (mps) mps.onclick = () => manualSheet(cardId, draw);
+    const mps = document.getElementById('mpset'); if (mps) mps.onclick = () => manualSheet(manKey(cardId, sel), draw);
     const cpadd = document.getElementById('cpadd'); if (cpadd) cpadd.onclick = () => { readCopies(); cps.push({ lang: defLang, cond: 'NM', buy: null }); storeCopies(); draw(); };
     fillCopyThumbs($view);
     $view.querySelectorAll('[data-cpph]').forEach(b => b.onclick = () => { const i = +b.dataset.cpph; readCopies(); cps[i].pid ||= Date.now().toString(36) + Math.random().toString(36).slice(2, 6); storeCopies();
@@ -4001,7 +4033,7 @@ async function syncNow(quiet) {
 }
 function mergeCols(a, b) {
   const out = Object.assign({ sealed: {}, alerts: {}, illustrators: {}, purchases: [], sell: {}, master: {}, hide: {}, setHide: {} }, a);
-  for (const k of ['cards', 'sealed', 'alerts', 'illustrators', 'sell', 'hide', 'extra', 'binders', 'real', 'cmurl', 'setMode', 'envio']) out[k] = Object.assign({}, a[k] || {}, b[k] || {});
+  for (const k of ['cards', 'sealed', 'alerts', 'illustrators', 'sell', 'hide', 'extra', 'binders', 'real', 'manual', 'manualInfo', 'cmurl', 'setMode', 'envio']) out[k] = Object.assign({}, a[k] || {}, b[k] || {});
   out.real = {}; for (const src of [a.real || {}, b.real || {}]) for (const [k, v] of Object.entries(src)) if (!out.real[k] || (v.d || '') >= (out.real[k].d || '')) out.real[k] = v;
   out.master = Object.assign({}, a.master || {}); for (const [id, m] of Object.entries(b.master || {})) out.master[id] = Object.assign({}, out.master[id] || {}, m);
   out.setHide = Object.assign({}, a.setHide || {}); for (const [id, l] of Object.entries(b.setHide || {})) out.setHide[id] = [...new Set([...(out.setHide[id] || []), ...l])];
@@ -4216,7 +4248,7 @@ function moveCard(a, b) {
     else COL.cards[b] = Object.assign({}, e, { set: T, copies: old, qty: old.length });
     delete COL.cards[a];
   }
-  for (const k of ['master', 'hide', 'picks', 'sell', 'manual']) { const m = COL[k]; if (m && m[a] != null) { if (m[b] == null) m[b] = m[a]; else if (k === 'master') Object.assign(m[b], m[a]); delete m[a]; } }
+  for (const k of ['master', 'hide', 'picks', 'sell', 'manual', 'manualInfo']) { const m = COL[k]; if (m && m[a] != null) { if (m[b] == null) m[b] = m[a]; else if (k === 'master') Object.assign(m[b], m[a]); delete m[a]; } }
   if (COL.sell && COL.sell[b] && COL.sell[b].lang === from) COL.sell[b].lang = to;
   for (const d of Object.keys(COL.dexPick || {})) if (COL.dexPick[d] === a) COL.dexPick[d] = b;
   for (const [k, al] of Object.entries(COL.alerts || {})) if (al && al.card === a) { delete COL.alerts[k]; COL.alerts[wishKey({ cm_product_id: al.cm, variant: al.variant }, b)] = Object.assign({}, al, { card: b }); }
