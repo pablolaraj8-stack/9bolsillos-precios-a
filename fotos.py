@@ -1,7 +1,7 @@
 """Fotos de las cartas que TCGdex no tiene.
 
 Mira en la API de TCGdex qué cartas no tienen imagen y las busca en otras fuentes:
-  1. CollectHolo (sets en español y japoneses: misma carta, mismo idioma)
+  1. CollectHolo (japoneses: misma carta, mismo idioma; internacionales: siempre la foto inglesa)
   2. pokemontcg.io (cartas internacionales: la misma ilustración, en inglés)
 Solo sets en español/internacionales y japoneses (los que se coleccionan aquí).
 Salida: {card_id: url, ..., "_v": n}. Si una fuente falla, se conservan las fotos de ayer (--prev).
@@ -132,7 +132,7 @@ def main():
                         nom.setdefault(norm(c[k]), []).append(c["smallImageUrl"])
         return by, nom
 
-    # 2) CollectHolo: misma carta en el mismo idioma
+    # 2) CollectHolo (ojo: en los sets internacionales sus fotos son inglesas; las españolas las busca fotos_idioma.py)
     ch = {}
     for lang in ("es", "ja"):
         try:
@@ -159,6 +159,10 @@ def main():
             names = {norm(n) for n in (s["es"], s["en"], s["ja"], s["local"]) if n}
             cands = [c for c in pool if names & {norm(c.get("name")), norm(c.get("name_en")), norm(c.get("explore_set_name"))} - {""}]
             x = pick(cands, s["rd"]) if cands else None
+        if not x and lang == "ja":   # mismo código de set (S4a, MF…) y fechas a menos de un año
+            cod = [c for c in pool if s["id"].lower() in ((c.get("ptcgo_code") or "").lower(), re.sub(r"_ja$", "", c["id"]).lower())
+                   and (day(c.get("release_date")) is None or day(s["rd"]) is None or abs(day(c["release_date"]) - day(s["rd"])) < 366)]
+            x = cod[0] if len(cod) == 1 else None
         if not x and s["n"]:
             same = [c for c in pool if c.get("total") == s["n"] and day(c.get("release_date")) is not None and day(s["rd"]) is not None and abs(day(c["release_date"]) - day(s["rd"])) <= 3]
             x = same[0] if len(same) == 1 else None

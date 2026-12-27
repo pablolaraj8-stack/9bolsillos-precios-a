@@ -116,6 +116,7 @@ body.showmode nav.tabs,body.showmode header{display:none}body.showmode{backgroun
 .copy select{height:40px}
 .tile .fbn{position:relative;z-index:1}
 .tile .num{font-size:11px;font-weight:700;color:var(--tx3)}
+.tile .num[data-fl]::after{content:" · foto " attr(data-fl);color:#E3B341}.flnote{font-size:12px;font-weight:600;color:#E3B341}
 .tile .nm{font-size:12px;font-weight:600;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile .pr{font-size:12px;color:var(--tx2)}
 .tile .own{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:15px;border:none;display:flex;align-items:center;justify-content:center;font-weight:800;cursor:pointer;z-index:2}
@@ -481,10 +482,10 @@ button.meta.dexb{border:0;font:inherit;font-size:13px;font-weight:600;cursor:poi
 <script src="sql-wasm-inline.js?v=16"></script>
 <script src="supabase.js?v=16"></script>
 <script>/* la configuración se carga siempre fresca (sin caché) */document.write('<script src="config.js?t=' + Date.now() + '"><\/script>');</script>
-<script src="logos.js?v=20"></script>
+<script src="logos.js?v=21"></script>
 <script src="calendario.js?v=1"></script>
 <script src="orden.js?v=19"></script>
 <script src="pokedex.js?v=1"></script>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>

@@ -24,7 +24,7 @@ function toast(msg) {
 /* ---------- idioma de cada carta ----------
    Español e inglés son cartas distintas: «dp6-1» es la española y «dp6~en-1» la inglesa, cada una con su fecha (build_db.py, split_languages).
    Los sets que no salieron en español solo existen en inglés, con su código de siempre (ex8-16). */
-const EN_SETS = new Set();
+const EN_SETS = new Set(), SET_LANG = {};
 const setOf = id => String(id).slice(0, String(id).lastIndexOf('-'));
 const baseId = id => String(id || '').replace('~en', '');
 const isEn = id => !!id && EN_SETS.has(setOf(id));
@@ -39,7 +39,7 @@ function relDate(d, long) {
   return dd ? `${dd}/${m}/${y}` : m ? (long ? `${MES_L[+m - 1]} de ${y}` : `${m}/${y}`) : y;
 }
 const fbImg = id => { const F = window.IMG_FB || {}; return F[id] || F[baseId(id)] || ''; };
-function img(base, cls = 'thumb', alt = '', cardId = null) { return cardId && CUSTOM_IMG[cardId] ? `<img class="${cls}" alt="${esc(alt)}" src="${CUSTOM_IMG[cardId]}">` : imgTag(base, 'low', cls, alt, '', '', isEn(cardId)); }
+function img(base, cls = 'thumb', alt = '', cardId = null) { return cardId && CUSTOM_IMG[cardId] ? `<img class="${cls}" alt="${esc(alt)}" src="${CUSTOM_IMG[cardId]}">` : imgTag(base, 'low', cls, alt, '', cardId); }
 // Imágenes propias (fotos que sube el usuario), guardadas en el navegador
 const CUSTOM_IMG = {};
 // Logo del set: misma carpeta que las imágenes de sus cartas en TCGdex (logo.webp); español con respaldo en inglés
@@ -131,7 +131,7 @@ function cmLink(v, c) {
   if (v && v.cm_product_id) return cmProductLink(v.cm_product_id, region, isRevHolo(v), isEn(c && c.card_id), c && c.card_id);
   return toSafari('https://www.cardmarket.com/es/Pokemon/Products/Singles?searchString=' + encodeURIComponent((c && (c.name_en || c.name)) || ''));
 }
-function cardImg(c, size, cls, alt) { return CUSTOM_IMG[c.card_id] ? `<img ${cls ? `class="${cls}"` : ''} alt="${esc(alt || '')}" src="${CUSTOM_IMG[c.card_id]}">` : imgTag(c.image_base, size, cls, alt || '', `data-cid="${esc(c.card_id)}" data-sz="${size}" onload="if(window.imgOk)imgOk(this)"`, fbImg(c.card_id), isEn(c.card_id)); }
+function cardImg(c, size, cls, alt) { return CUSTOM_IMG[c.card_id] ? `<img ${cls ? `class="${cls}"` : ''} alt="${esc(alt || '')}" src="${CUSTOM_IMG[c.card_id]}">` : imgTag(c.image_base, size, cls, alt || '', `data-cid="${esc(c.card_id)}" data-sz="${size}" onload="if(window.imgOk)imgOk(this)"`, c.card_id); }
 async function loadCustomImgs() {
   const d = await idb();
   await new Promise(r => { const req = d.transaction('files').objectStore('files').openCursor(); req.onsuccess = () => { const cur = req.result; if (!cur) return r(); if (String(cur.key).startsWith('img:')) CUSTOM_IMG[String(cur.key).slice(4)] = cur.value; cur.continue(); }; req.onerror = () => r(); });
@@ -149,19 +149,34 @@ function resizeImage(file) {
 }
 
 
-// Imagen en español si existe; si no, en inglés; si tampoco, se oculta y queda el nombre
-function imgUrls(base, size, preferEn) {
-  if (!base) return [null, null];
-  const en = base + '/' + size + '.webp';
-  if (preferEn && base.includes('/en/')) return [en, base.replace('/en/', '/es/') + '/' + size + '.webp'];
-  return base.includes('/en/') ? [base.replace('/en/', '/es/') + '/' + size + '.webp', en] : [en, ''];
+// Fotos de una carta, por orden: primero las de su idioma y, solo si no hay ninguna, las de otro (y entonces se avisa: photoLang).
+// Español: TCGdex en español → pokemon.com o WikiDex en español (IMG_ES, ver fotos_idioma.py) → inglés.
+// Inglés: TCGdex en inglés → reserva (IMG_FB: en los sets internacionales esas fotos son inglesas) → español.
+function imgList(base, size, cardId) {
+  const id = cardId || '', f = '/' + size + '.webp', fb = id ? fbImg(id) : '', own = (window.IMG_ES || {})[id];
+  if (!base) return [own, fb].filter(Boolean);
+  if (!base.includes('/en/')) return [base + f, fb].filter(Boolean);
+  const en = base + f, es = base.replace('/en/', '/es/') + f, L = id ? SET_LANG[setOf(id)] : 'es';
+  return (L === 'en' ? [en, fb, es] : L === 'fr' ? [base.replace('/en/', '/fr/') + f, en, fb] : own ? [own, es, en, fb] : [es, en, fb]).filter(Boolean);
+}
+// Idioma de la foto que se está viendo, por su dirección
+function photoLang(u, cardId) {
+  const m = String(u).match(/assets\.tcgdex\.net\/([a-z-]+)\//); if (m) return m[1];
+  if (/^data:|^blob:/.test(u)) return '';
+  if (/img\/es\//.test(u)) return 'es';
+  const L = SET_LANG[setOf(cardId)];
+  return L === 'es' || L === 'en' || L === 'fr' ? 'en' : L || '';   // la reserva: inglesa en lo internacional, del mismo idioma en lo asiático
+}
+const LANG_N = { es: 'español', en: 'inglés', ja: 'japonés', fr: 'francés', de: 'alemán', it: 'italiano', pt: 'portugués' };
+function markPhotoLang(el, id) {
+  const want = SET_LANG[setOf(id)], got = photoLang(el.currentSrc || el.src, id), bad = want && got && got !== want;
+  const t = el.closest('.tile'), n = t && t.querySelector('.num'), h = el.closest('.cardhero'), note = h && h.querySelector('.flnote');
+  if (n) { if (bad) n.dataset.fl = got.toUpperCase(); else delete n.dataset.fl; }
+  if (note) { note.hidden = !bad; note.textContent = bad ? `Foto en ${LANG_N[got] || got}: no hay ninguna en ${LANG_N[want] || want} de esta carta` : ''; }
 }
 const IMG_ERR = "var l=(this.dataset.fb||'').split('|').filter(Boolean);if(l.length){this.src=l.shift();this.dataset.fb=l.join('|')}else{if(window.imgRescue&&imgRescue(this))return;this.style.visibility='hidden';var n=this.parentNode&&this.parentNode.querySelector('.fbn');if(n)n.style.display='';if(window.noImg)noImg(this)}";
-function imgTag(base, size, cls, alt, extra = '', more = '', preferEn = false) {
-  // more: otra imagen de reserva (CollectHolo) por si TCGdex aún no tiene la de esta carta
-  let [src, fb] = imgUrls(base, size, preferEn);
-  if (!src && more) [src, fb] = [more, ''];
-  else if (more) fb = [fb, more].filter(Boolean).join('|');
+function imgTag(base, size, cls, alt, extra = '', cardId = null) {
+  const L = imgList(base, size, cardId), src = L[0], fb = L.slice(1).join('|');
   if (!src) return cls ? `<div class="${cls}"></div>` : '';
   return `<img ${cls ? `class="${cls}"` : ''} loading="lazy" alt="${esc(alt)}" src="${esc(src)}" data-fb="${esc(fb)}" onerror="${IMG_ERR}" ${extra}>`;
 }
@@ -176,7 +191,7 @@ let IX_ILL = false;
 let NOIMG = null;
 function noImgList() { if (!NOIMG) { try { NOIMG = JSON.parse(localStorage.getItem(NOIMG_KEY) || '{}') || {}; } catch (e) { NOIMG = {}; } } return NOIMG; }
 function noImgSave(o) { NOIMG = o; try { localStorage.setItem(NOIMG_KEY, JSON.stringify(o)); } catch (e) {} }
-function imgOk(el) { const id = el.dataset.cid; if (!id) return; const o = noImgList(); if (o[id]) { delete o[id]; noImgSave(o); } }
+function imgOk(el) { const id = el.dataset.cid; if (!id) return; markPhotoLang(el, id); const o = noImgList(); if (o[id]) { delete o[id]; noImgSave(o); } }
 function noImg(el) { const id = el.dataset.cid; if (!id) return; const o = noImgList(); if (!o[id]) { o[id] = Date.now(); noImgSave(o); } }
 function twinUrls(cardId, size) {
   if (!DB) return [];
@@ -188,10 +203,9 @@ function twinUrls(cardId, size) {
     if (!IX_ILL) { try { DB.run('CREATE INDEX IF NOT EXISTS ix_cards_ill ON cards(illustrator)'); } catch (e) {} IX_ILL = true; }
     const by = c.name_en ? 'c.name_en = ?' : 'c.dex_id = ?';
     q(`SELECT c.card_id, c.image_base FROM cards c JOIN sets s USING (set_id) WHERE c.card_id <> ? AND c.illustrator = ? AND ${by} AND c.set_id NOT LIKE '%~en'
-       ORDER BY (s.region = 'int') DESC, (s.lang = 'ja') DESC, s.release_date DESC LIMIT 8`, [cardId, c.illustrator, c.name_en || c.dex_id]).forEach(t => {
+       ORDER BY (s.lang = ?) DESC, (s.region = 'int') DESC, (s.lang = 'ja') DESC, s.release_date DESC LIMIT 8`, [cardId, c.illustrator, c.name_en || c.dex_id, SET_LANG[setOf(cardId)] || 'es']).forEach(t => {
       if (CUSTOM_IMG[t.card_id]) out.push(CUSTOM_IMG[t.card_id]);
-      imgUrls(t.image_base, size).forEach(u => u && out.push(u));
-      const fb = fbImg(t.card_id); if (fb) out.push(fb);
+      out.push(...imgList(t.image_base, size, t.card_id));
     });
   }
   return [...new Set(out)];
@@ -210,7 +224,7 @@ function imgRescue(el) {
 // Comprueba una carta sin pintarla: true si alguna foto carga
 function probeCard(c) {
   if (CUSTOM_IMG[c.card_id]) return Promise.resolve(true);
-  const [a, b] = imgUrls(c.image_base, 'low'), first = [a, b, fbImg(c.card_id)].filter(Boolean);
+  const first = imgList(c.image_base, 'low', c.card_id);
   let rest = null;
   return new Promise(res => {
     const im = new Image(), next = () => {
@@ -368,7 +382,7 @@ function openDb(bytes) {
   if (!ok.length) throw new Error('No parece la base de datos de 9Bolsillos');
   try { db.create_function('en9', id => isEn(id) ? 1 : 0); } catch (e) {}
   DB = db; PRICE_DATE = ok[0].values[0][0];
-  EN_SETS.clear(); q("SELECT set_id FROM sets WHERE lang='en'").forEach(x => EN_SETS.add(x.set_id));
+  EN_SETS.clear(); q('SELECT set_id, lang FROM sets').forEach(x => { SET_LANG[x.set_id] = x.lang; if (x.lang === 'en') EN_SETS.add(x.set_id); });
   for (const k in COLS) delete COLS[k];   // otra base puede traer columnas nuevas
   HAS_HISTORY = db.exec("SELECT 1 FROM sqlite_master WHERE name='history'").length > 0;
   HAS_FOIL = db.exec("SELECT 1 FROM pragma_table_info('card_variants') WHERE name='foil'").length > 0;
@@ -1905,6 +1919,7 @@ function viewCard(cardId, vk) {
       <div class="grabber" aria-hidden="true"></div>
       <div class="row"><a href="#/set/${encodeURIComponent(c.set_id)}" class="pill" id="cback" style="display:flex;align-items:center" aria-label="Volver">←</a><span class="muted">${esc(c.set_name)} · ${esc(c.local_id)}${c.card_count ? '/' + c.card_count : ''}${c.rarity && c.rarity !== 'None' ? ' · ' + esc(c.rarity) : ''}</span></div>
       <div class="cardhero" style="${(!c.kind || c.kind === 'Pokemon') ? typeGlow(c.dex_id) : ''}">${cardImg(c, 'high', 'hero', c.name).replace('<img ', `<img data-holo="${holoStyle(c, sel)}" data-box="${artBox(c.set_date)}" `)}
+        <span class="flnote" hidden></span>
         <h1>${esc(c.name)}</h1>${c.name_ja && c.name_ja !== c.name ? `<span class="muted">${esc(c.name_ja)}</span>` : ''}${en && c.name_es && c.name_es !== c.name ? `<span class="muted">${esc(c.name_es)}</span>` : !en && c.name_en && c.name_en !== c.name ? `<span class="muted">${esc(c.name_en)}</span>` : ''}
         <span class="muted">${LANG_TAG[c.lang] ? LANG_TAG[c.lang][1] + ' ' + LANG_TAG[c.lang][2] + ' · ' : ''}${sel && sel.variant ? `<b style="color:var(--tx)">${esc(vLabel(sel))}</b> · ` : ''}${c.set_date ? 'Salió ' + (/^\d{4}-\d\d-\d\d$/.test(c.set_date) ? 'el ' : 'en ') + relDate(c.set_date, true) : 'Fecha de salida desconocida'}</span>
         <div class="big">${eur(p)}</div>${pcm == null && sel && !sel.noPrice && noOffers(realOf(realCm(sel), hol)) ? `<span class="realtag">✎ ${esc(realLabel(realOf(realCm(sel), hol)))}</span>` : ''}${pcm == null ? (manualTag(mk) ? manualTag(mk)

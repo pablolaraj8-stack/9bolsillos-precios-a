@@ -16,6 +16,7 @@ ap.add_argument("--out", required=True)
 ap.add_argument("--days", type=int, default=21)
 ap.add_argument("--sellado", default="sellado.json", help="fotos del producto sellado (sellado.py)")
 ap.add_argument("--fotos", default="fotos.json", help="fotos de cartas que TCGdex no tiene (fotos.py)")
+ap.add_argument("--fotos-idioma", default="fotos_idioma.json", help="fotos en español que TCGdex no tiene (fotos_idioma.py)")
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 db = sqlite3.connect(a.db)
@@ -156,6 +157,42 @@ _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import logos as _lg
 _logos = _lg.completar(a.db, a.out, propios=_logos, primero=_logo_first, ch_logos=_logos)
 _imgs = self_host(_imgs, "cartas")
+# Fotos en español (pokemon.com, WikiDex): van aparte de las de reserva, que en los sets internacionales son inglesas.
+# Se guardan en webp y como mucho a 700 px de alto. El nombre lleva una huella del enlace: si cambia la fuente, se baja de nuevo.
+def self_host_es(urls):
+    import io, urllib.request, concurrent.futures
+    try:
+        from PIL import Image
+    except ImportError:
+        print("Sin Pillow: las fotos en español se enlazan a su fuente"); return urls
+    ua = {"User-Agent": "9Bolsillos/1.0 (uso personal)"}
+    def one(item):
+        key, url = item
+        rel = f"img/es/{re.sub(r'[^A-Za-z0-9_-]', '_', key)}-{hashlib.md5(url.encode()).hexdigest()[:8]}.webp"
+        dst = os.path.join(a.out, rel)
+        for src in ("https://pablolaraj8-stack.github.io/9bolsillos-precios-a/" + rel, url):
+            try:
+                data = urllib.request.urlopen(urllib.request.Request(src, headers=ua), timeout=30).read()
+                im = Image.open(io.BytesIO(data)); im.load()
+                if src == url:
+                    im = im.convert("RGBA" if "A" in im.getbands() or "transparency" in im.info else "RGB")
+                    im.thumbnail((700, 700)); buf = io.BytesIO(); im.save(buf, "WEBP", quality=86); data = buf.getvalue()
+                with open(dst, "wb") as fh: fh.write(data)
+                return key, rel
+            except Exception:
+                pass
+        return key, None   # sin foto: la app enseña la inglesa y lo avisa
+    os.makedirs(os.path.join(a.out, "img/es"), exist_ok=True)
+    with concurrent.futures.ThreadPoolExecutor(8) as ex:
+        out = {k: v for k, v in ex.map(one, urls.items()) if v}
+    print(f"Fotos en español: {len(out)}/{len(urls)} publicadas en la web")
+    return out
+_es = {}
+if os.path.exists(a.fotos_idioma):
+    try:
+        _es = self_host_es(json.load(open(a.fotos_idioma, encoding="utf-8")).get("es", {}))
+    except Exception as e:
+        print("fotos_idioma.json no válido:", e)
 _orden = {}
 if os.path.exists(orden_path):
     base = "https://images.collectholo.com/product/cards-jp/"
@@ -192,6 +229,7 @@ with open(os.path.join(a.out, "logos.js"), "w", encoding="utf-8") as f:
     f.write("window.SET_LOGOS = " + json.dumps(_logos, separators=(",", ":")) + ";\n")
     f.write("window.LOGO_FIRST = " + json.dumps(_logo_first) + ";\n")   # sets extra: su logo propio antes que el de la carta original
     f.write("window.IMG_FB = " + json.dumps(_imgs, separators=(",", ":")) + ";\n")
+    f.write("window.IMG_ES = " + json.dumps(_es, separators=(",", ":")) + ";\n")
     f.write("window.ORDEN_IMGS = " + json.dumps(_orden, separators=(",", ":")) + ";\n")
 
 # Copia completa comprimida (la app la usa la primera vez o cuando cambia el catálogo)

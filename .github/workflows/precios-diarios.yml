@@ -6,7 +6,7 @@ on:
   workflow_dispatch:        # botón "Run workflow" para lanzarlo a mano
   push:
     branches: [main]
-    paths: ["app/**", "build_db.py", "update_prices.py", "export_web.py", "wikidex.py", "sellado.py", "fotos.py", "tiendas.py", "widget.py", "ics.py", "datos/sets_extra.json", "datos/cartas_ja.json", "datos/idiomas.json", "datos/promos_fechas.json", "datos/logos_manual.json", "logos.py", ".github/workflows/**"]
+    paths: ["app/**", "build_db.py", "update_prices.py", "export_web.py", "wikidex.py", "sellado.py", "fotos.py", "fotos_idioma.py", "datos/fotos_es.json", "tiendas.py", "widget.py", "ics.py", "datos/sets_extra.json", "datos/cartas_ja.json", "datos/idiomas.json", "datos/promos_fechas.json", "datos/logos_manual.json", "logos.py", ".github/workflows/**"]
 
 permissions:
   contents: write
@@ -82,6 +82,13 @@ jobs:
           curl -fsSL "https://pablolaraj8-stack.github.io/9bolsillos-precios-a/fotos.json" -o fotos_prev.json || echo '{}' > fotos_prev.json
           python3 fotos.py --db 9bolsillos.db --prev fotos_prev.json --out fotos.json || cp fotos_prev.json fotos.json
 
+      - name: Fotos en español que TCGdex no tiene (pokemon.com y WikiDex)
+        continue-on-error: true
+        run: |
+          pip install --quiet pillow
+          curl -fsSL "https://pablolaraj8-stack.github.io/9bolsillos-precios-a/fotos_idioma.json" -o fotos_idioma_prev.json || echo '{}' > fotos_idioma_prev.json
+          python3 fotos_idioma.py --db 9bolsillos.db --prev fotos_idioma_prev.json --out fotos_idioma.json || cp fotos_idioma_prev.json fotos_idioma.json
+
       - name: Guardar la base de datos actualizada
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,6 +104,7 @@ jobs:
           cp entrenadores.json _site/ 2>/dev/null || cp entrenadores_prev.json _site/entrenadores.json 2>/dev/null || true
           cp sellado.json _site/ 2>/dev/null || true
           cp fotos.json _site/ 2>/dev/null || true
+          cp fotos_idioma.json _site/ 2>/dev/null || true
           cp tiendas.json _site/ 2>/dev/null || true
           cp tiendas_hist.json _site/ 2>/dev/null || true
           python3 ics.py _site/lanzamientos.ics || true
