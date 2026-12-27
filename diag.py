@@ -14,6 +14,19 @@ def pic(u):
     except Exception: return None
 F=json.load(open("fi.json"))
 con=sqlite3.connect("9b.db")
+import random,sys; random.seed(4)
+def sheet(items,name,cols=10):
+    W,H=196,274; sh=Image.new("RGB",(cols*W,((len(items)+cols-1)//cols)*(H+14)),"white"); d=ImageDraw.Draw(sh)
+    for i,(l,p) in enumerate(items):
+        if p: x,y=i%cols*W,i//cols*(H+14); sh.paste(p.resize((W,H)),(x,y+14)); d.text((x+3,y+1),l,fill="black")
+    sh.save(f"muestra/{name}.jpg",quality=78)
+os.makedirs("muestra",exist_ok=True)
+if sys.argv[1]=='of':
+    by={}
+    for c in F["es"]: by.setdefault(c.rsplit("-",1)[0],[]).append(c)
+    sheet([(c,pic(F["es"][c])) for s,l in by.items() for c in ([l[0],l[len(l)//2],l[-1]] if len(l)>2 else l)][:100],"oficial")
+    sheet([(c,pic(F["es"][c])) for c in by.get("30th-c",[])[:30]],"c30")
+    sys.exit()
 def wapi(**p):
     p.update(format="json",formatversion=2); d=raw("https://www.wikidex.net/api.php?"+urllib.parse.urlencode(p)); time.sleep(.4)
     return json.loads(d or b"{}")
@@ -58,28 +71,19 @@ def cls(cid):
     if not u: return cid,None
     im=pic(u)
     if not im: return cid,None
-    k=1500/im.height; g=im.resize((int(im.width*k),1500)).convert("L")
-    w=re.findall(r"[a-z]+",unicodedata.normalize("NFKD",pytesseract.image_to_string(g,config="--psm 11").lower()).encode("ascii","ignore").decode())
+    k=1000/im.height; g=im.resize((int(im.width*k),1000)).convert("L")
+    w=re.findall(r"[a-z]+",unicodedata.normalize("NFKD",pytesseract.image_to_string(g,timeout=25,config="--psm 11").lower()).encode("ascii","ignore").decode())
     im.thumbnail((245,342))
     return cid,[u,sum(x in ES for x in w),sum(x in EN for x in w),im]
+print('titulos',{k:len(v) for k,v in T.items()},'cand',len(cand),'url',len(url),flush=True)
 R={}; pics={}
 with cf.ThreadPoolExecutor(4) as ex:
-    for cid,r in ex.map(cls,cand):
+    for k,(cid,r) in enumerate(ex.map(cls,cand)):
+        if k%50==0: print(k,len(cand),time.strftime('%X'),flush=True)
         if r: R[cid]=r[:3]; pics[cid]=r[3]
-import random; random.seed(4)
-def sheet(items,name,cols=10):
-    W,H=196,274; sh=Image.new("RGB",(cols*W,((len(items)+cols-1)//cols)*(H+14)),"white"); d=ImageDraw.Draw(sh)
-    for i,(l,p) in enumerate(items):
-        if p: x,y=i%cols*W,i//cols*(H+14); sh.paste(p.resize((W,H)),(x,y+14)); d.text((x+3,y+1),l,fill="black")
-    sh.save(f"muestra/{name}.jpg",quality=78)
-subprocess.run("rm -rf muestra; mkdir muestra",shell=True)
 def lab(c): return f"{c} es{R[c][1]} en{R[c][2]}"
 esp=[c for c in R if R[c][1]>=3 and R[c][1]>2*R[c][2]]; dud=[c for c in R if c not in esp and not R[c][2]>2*R[c][1]]; ing=[c for c in R if c not in esp and c not in dud]
 for i in range(0,len(esp),50): sheet([(lab(c),pics[c]) for c in esp[i:i+50]],f"es{i//50}")
 for i in range(0,len(dud),50): sheet([(lab(c),pics[c]) for c in dud[i:i+50]],f"dud{i//50}")
 sheet([(lab(c),pics[c]) for c in random.sample(ing,min(20,len(ing)))],"ing")
-by={}
-for c in F["es"]: by.setdefault(c.rsplit("-",1)[0],[]).append(c)
-sheet([(c,pic(F["es"][c])) for s,l in by.items() for c in ([l[0],l[len(l)//2],l[-1]] if len(l)>2 else l)][:100],"oficial")
-sheet([(c,pic(F["es"][c])) for c in by.get("30th-c",[])[:30]],"c30")
 json.dump({"T":T,"R":R,"esp":esp,"dud":dud,"ing":ing,"sincand":[c for c in F["no"] if c not in cand]},open("diag3.json","w"),ensure_ascii=False)

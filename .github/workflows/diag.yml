@@ -14,8 +14,12 @@ jobs:
       - env: {GH_TOKEN: "${{ github.token }}"}
         run: gh release download datos --pattern 9bolsillos.db && cp 9bolsillos.db 9b.db
       - run: python3 fotos_idioma.py --db 9b.db --out fi.json | tee fi.log
-      - run: sudo apt-get install -yq tesseract-ocr >/dev/null && pip install -q pillow pytesseract && python3 diag.py 2>&1 | tee diag.log
+      - run: sudo apt-get install -yq tesseract-ocr >/dev/null && pip install -q pillow pytesseract && python3 diag.py of
+      - run: |
+          git config user.name Claude; git config user.email noreply@anthropic.com
+          git add -f fi.json fi.log muestra; git commit -qm "oficial"; git push
+      - env: {OMP_THREAD_LIMIT: "1"}
+        run: timeout 1500 python3 diag.py wiki 2>&1 | tee diag.log
       - if: always()
         run: |
-          git config user.name Claude; git config user.email noreply@anthropic.com
-          git add -f fi.json fi.log diag.log; git add -f diag3.json muestra || true; date > fin.txt; git add fin.txt; git commit -qm "diag"; git push
+          date > fin.txt; git add -f fin.txt diag.log; git add -f diag3.json muestra || true; git commit -qm "wiki"; git push
