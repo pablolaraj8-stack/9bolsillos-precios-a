@@ -1,0 +1,19 @@
+name: Diagnostico fotos (temporal)
+on:
+  push:
+    branches: [tmp-diagnostico-fotos]
+    paths: ["diag.py"]
+permissions:
+  contents: write
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release download datos --pattern 9bolsillos.db && mv 9bolsillos.db 9b.db
+      - run: python3 diag.py
+      - run: |
+          git config user.name Claude; git config user.email noreply@anthropic.com
+          git add -f diag.json $(ls -d muestra 2>/dev/null); git commit -qm "diag"; git push
