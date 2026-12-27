@@ -106,7 +106,7 @@ _logos, _imgs = collectholo_fill()
 if os.path.exists(a.fotos):
     try:
         _f = {k: v for k, v in json.load(open(a.fotos, encoding="utf-8")).items() if k != "_v" and v}
-        _imgs = {**_f, **_imgs}
+        _imgs = {**_f, **_imgs, **{k: v for k, v in _f.items() if "assets.pokemon.com" in v}}   # la oficial manda
         print(f"Fotos de otras fuentes: {len(_f)} cartas")
     except Exception as e:
         print("fotos.json no válido:", e)

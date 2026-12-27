@@ -14,6 +14,8 @@ UA = {"User-Agent": "9Bolsillos/1.0 (uso personal; https://github.com/pablolaraj
 # Promos japonesas: TCGdex y CollectHolo las llaman distinto
 CH_MANUAL = {"SV-P": "svp_ja", "M-P": "mp_ja", "S-P": "swshp_ja", "SM-P": "smp_ja", "XY-P": "xyp_ja", "BW-P": "bwp_ja",
              "DP-P": "dpp_ja", "DPt-P": "ptp_ja", "L-P": "lp_ja", "ADV-P": "advp_ja", "PCG-P": "pcgp_ja"}
+# Sets que otras fuentes numeran distinto (con el número original de cada carta): foto oficial de pokemon.com, que sí coincide
+OFICIAL_EN = {"30th-c": "30TH-C"}
 
 
 class Limite(Exception):
@@ -78,6 +80,9 @@ def main():
     sets = [dict(zip(("id", "region", "lang", "es", "en", "ja", "local", "rd", "n"), r)) for r in con.execute(
         "SELECT set_id, region, lang, name_es, name_en, name_ja, name_local, release_date, card_count FROM sets WHERE (region='int' AND set_id NOT LIKE '%~en') OR lang='ja'")]
     ids_db = {r[0] for r in con.execute("SELECT card_id FROM cards")}
+    ids_set = {}
+    for x in ids_db:
+        ids_set.setdefault(x.rsplit("-", 1)[0], []).append(x)
     nombres = {r[0]: {norm(x) for x in r[1:] if x} for r in con.execute("SELECT card_id, name_en, name_es, name_ja, name_local FROM cards")}
 
     # 1) Qué cartas no tienen imagen en TCGdex (una petición por set)
@@ -99,12 +104,20 @@ def main():
         for l in locs:
             if prev.get(f"{sid}-{l}"):
                 out[f"{sid}-{l}"] = prev[f"{sid}-{l}"]
+    for sid, cod in OFICIAL_EN.items():
+        for l in falta.get(sid, []):
+            out[f"{sid}-{l}"] = f"https://assets.pokemon.com/static-assets/content-assets/cms2/img/cards/web/{cod}/{cod}_EN_{num(l)}.png"
     pendientes = {sid: [l for l in locs if f"{sid}-{l}" not in out] for sid, locs in falta.items()}
     def casar(sid, locs, by_num, by_nom):
         """Por número; si no cuadra, por nombre cuando solo hay una carta con ese nombre."""
         res = {}
+        nom_de = {u: n for n, us in by_nom.items() for u in us}
         for l in locs:
             u = by_num.get(num(l))
+            # Mismo número pero con el nombre de otra carta del set: la fuente numera distinto, no vale
+            mio = nombres.get(f"{sid}-{l}", set())
+            if u and mio and nom_de.get(u) and nom_de[u] not in mio and any(nom_de[u] in nombres.get(k, ()) for k in ids_set.get(sid, ())):
+                u = None
             if not u:
                 hits = {x for n in nombres.get(f"{sid}-{l}", ()) for x in by_nom.get(n, [])}
                 u = next(iter(hits)) if len(hits) == 1 else None
