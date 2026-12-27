@@ -8,12 +8,14 @@ permissions:
 jobs:
   d:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - env: {GH_TOKEN: "${{ github.token }}"}
-        run: gh release download datos --pattern 9bolsillos.db
-      - run: pip install -q pillow && python3 diag.py
-      - run: |
+        run: gh release download datos --pattern 9bolsillos.db && cp 9bolsillos.db 9b.db
+      - run: python3 fotos_idioma.py --db 9b.db --out fi.json | tee fi.log
+      - run: sudo apt-get install -yq tesseract-ocr >/dev/null && pip install -q pillow pytesseract && python3 diag.py 2>&1 | tee diag.log
+      - if: always()
+        run: |
           git config user.name Claude; git config user.email noreply@anthropic.com
-          git add -f diag2.json $(ls -d muestra 2>/dev/null); git commit -qm "diag"; git push
+          git add -f fi.json fi.log diag.log; git add -f diag3.json muestra || true; date > fin.txt; git add fin.txt; git commit -qm "diag"; git push
