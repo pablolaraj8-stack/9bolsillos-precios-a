@@ -1,50 +1,36 @@
-import json,re,sqlite3,urllib.request,urllib.parse,time,concurrent.futures as cf
+import json,re,urllib.request,time,io
+from PIL import Image,ImageDraw
 UA={"User-Agent":"9Bolsillos/1.0 (uso personal; https://github.com/pablolaraj8-stack/9bolsillos-precios-a)"}
 def raw(u):
-    try:
-        r=urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30); d=r.read(); return r.status,r.headers.get("content-type"),dict(r.headers),d
-    except Exception as e: return getattr(e,"code",0),str(e)[:80],{},b""
-def js(u):
-    for i in range(3):
-        s,_,_,d=raw(u)
-        if s==200: return json.loads(d)
-        time.sleep(2)
-con=sqlite3.connect("9b.db"); R={}
-sets=con.execute("select set_id,lang,region,abbr,release_date from sets where region='int' or lang='ja'").fetchall()
-def one(s):
-    sid,lang,reg,ab,rd=s; b=sid.replace("~en","")
-    d=js(f"https://api.tcgdex.net/v2/{lang}/sets/{urllib.parse.quote(b)}")
-    ids=[r[0] for r in con2().execute("select local_id from cards where set_id=?",(sid,))]
-    if d is None: return sid,{"lang":lang,"n":len(ids),"err":1,"falta":ids}
-    im={c["localId"]:c.get("image") for c in d.get("cards",[])}
-    return sid,{"lang":lang,"n":len(ids),"falta":[i for i in ids if not im.get(i)],"raros":[v for v in im.values() if v and f"/{lang}/" not in v][:3]}
-def con2(): return sqlite3.connect("9b.db")
-with cf.ThreadPoolExecutor(6) as ex: R["sets"]=dict(ex.map(one,sets))
-# códigos de pokemon.com
-def codes(sid,ab):
-    m=re.match(r"([a-z]+)(\d+)(?:\.(\d))?([a-z]*)$",sid); out=[]
-    if m:
-        p,n,h,suf=m.groups(); P=p.upper(); S=suf.upper(); n0=str(int(n))
-        for N in dict.fromkeys([n,n0,n0.zfill(2)]):
-            out+=[f"{P}{N}PT{h}{S}",f"{P}{N}{h}{S}"] if h else [P+N+S]
-    out+=[sid.upper(),*( [ab.replace(':','')] if ab else [])]
-    out+={"sv10.5b":["ZSV10PT5"],"sv10.5w":["RSV10PT5"],"cel25cc":["CEL25C"],"swsh10.5":["PGO"],"smp":["SMP"]}.get(sid,[])
-    return list(dict.fromkeys(out))
-R["pk"]={}
-for sid,lang,reg,ab,rd in sets:
-    if lang!="es": continue
-    f=R["sets"][sid]["falta"]
-    if not f: continue
-    P={}
-    for c in codes(sid,ab):
-        for l in dict.fromkeys([f[0],f[len(f)//2],f[-1]]):
-            n=l.lstrip("0") or l
-            s,ct,h,d=raw(f"https://assets.pokemon.com/static-assets/content-assets/cms2-es-es/img/cards/web/{c}/{c}_ES_{n}.png")
-            P[f"{c}/{n}"]=[s,ct,len(d)]
-        if any(v[0]==200 and k.startswith(c+"/") for k,v in P.items()): break
-    R["pk"][sid]=P
-s,ct,h,d=raw("https://assets.pokemon.com/static-assets/content-assets/cms2-es-es/img/cards/web/BW1/BW1_ES_1.png"); R["pkh"]=[s,ct,h]
-R["ch_sets"]=[{k:x.get(k) for k in("id","name","name_en","release_date","total")} for x in (js("https://www.collectholo.com/api/sets?lang=es") or {}).get("sets",[])]
-P="https://pablolaraj8-stack.github.io/9bolsillos-precios-a/"
-R["fotos"]=js(P+"fotos.json"); R["logos"]=raw(P+"logos.js")[3].decode()
-json.dump(R,open("diag.json","w"),ensure_ascii=False)
+    for i in range(2):
+        try: return urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30).read()
+        except Exception as e:
+            if getattr(e,"code",0)==429: time.sleep(45)
+            else: return b""
+    return b""
+def im(u):
+    try: return Image.open(io.BytesIO(raw(u))).convert("RGB")
+    except Exception: return None
+PK="https://assets.pokemon.com/static-assets/content-assets/cms2-es-es/img/cards/web/"
+R={"binder":{},"pk":{},"size":{}}
+rows=[]
+for sid in "base1 base2 base3 neo1 ex1 ex10 pop3 dp1 pl1 hgss1 mcd11 mcd12 mcd16 mcd17 mcd21 mcd22 mcd23 mcd24 mcd26 cel30cc mep svp sm75 sma smp swshp swsh9tg swsh10tg swsh45sv swsh12pt5gg cel25c cel25 g1 sm1 me6".split():
+    try: cs=json.loads(raw(f"https://www.collectholo.com/api/sets/{sid}/binder")).get("cards",[])
+    except Exception as e: R["binder"][sid]=str(e); continue
+    R["binder"][sid]=[[c.get("number"),c.get("name"),c.get("name_en"),c.get("isDefaultVariant"),c.get("smallImageUrl"),c.get("largeImageUrl")] for c in cs]
+    if sid=="base1": R["full"]=cs[0]
+    us=[c["smallImageUrl"] for c in cs if c.get("smallImageUrl")]
+    pics=[im(us[i]) for i in dict.fromkeys([0,len(us)//2,len(us)-1])] if us else []
+    R["size"][sid]=[p.size if p else None for p in pics]; rows.append((sid,pics)); time.sleep(4)
+for c,nums in {"SWSH9":["TG01","TG1"],"SWSH10":["TG01"],"SWSH09TG":["TG01"],"SWSH9TG":["TG1"],"SWSH10TG":["TG1"],"SWSH45SV":["SV001","SV1"],"SWSH45":["SV001","SV1"],"SHF":["SV001"],"CEL25C":["1","2_A","15_A1","4_A"],"CEL25":["2_A","4_A"],"MCD21":["1"],"MCD22":["1"],"MCD23":["1"],"MCD19":["1"],"MCD16":["1"],"MCD11":["1"],"MCD24":["1"],"M24":["1"],"30TH-C":["1"],"MEP":["1","117"],"SM75":["1"],"SMA":["SV1"],"DP1":["1"],"SVP":["224"],"SMP":["SM99"],"SWSHP":["SWSH307"],"SM1":["164"],"G1":["RC1","RC01"]}.items():
+    for n in nums:
+        p=im(f"{PK}{c}/{c}_ES_{n}.png"); R["pk"][c+"/"+n]=p.size if p else None
+        if p: rows.append(("PK "+c+"/"+n,[p]))
+W,H=245,342; cells=[(l,p) for l,ps in rows for p in ps if p]
+import os; os.makedirs("muestra",exist_ok=True)
+for k in range(0,len(cells),24):
+    sh=Image.new("RGB",(8*W,3*(H+16)),"white"); d=ImageDraw.Draw(sh)
+    for i,(l,p) in enumerate(cells[k:k+24]):
+        x,y=i%8*W,i//8*(H+16); sh.paste(p.resize((W,H)),(x,y+16)); d.text((x+4,y+2),l,fill="black")
+    sh.save(f"muestra/{k//24}.jpg",quality=80)
+json.dump(R,open("diag2.json","w"),ensure_ascii=False)
