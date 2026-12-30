@@ -906,7 +906,7 @@ function viewSets() {
       const tag = m ? `<span class="modetag master">${ico('crown', 11)} Máster</span>` : (ownCount[r.set_id] ? '<span class="modetag">Base</span>' : '');
       const cntTxt = m ? (o ? `${o}/${tot}` : tot) : (g.bh || g.xg ? `${g.bh}/${r.nb}${g.xg ? ` · ★${g.xh}/${g.xg}` : ''}` : r.nb);
       const sc = setColCached(r.set_id);
-      return `<a class="setrow ${m ? 'master' : ''}${sc ? ' setcol' : ''}" ${sc ? `style="--sc1:${sc[0].join(',')};--sc2:${sc[1].join(',')}"` : ''} href="#/set/${encodeURIComponent(r.set_id)}"><div class="logobox">${setLogo(r.ib, 'setlogo', r.name, r.set_id)}${m ? `<span class="crown">${ico('crown', 12)}</span>` : ''}</div><div class="col" style="flex:1;min-width:0;gap:3px"><div class="row" style="gap:6px;min-width:0"><b class="ell">${esc(r.name)}</b>${tag}${abbrTag(r.abbr)}</div><span class="muted ell">${esc(r.serie)} · ${r.release_date ? esc(r.release_date.slice(0, 4)) : ''}${setsFilter === 'otros' || setsFilter === 'mine' ? ' · ' + esc(LANGS[r.lang] || r.lang) : ''}</span>
+      return `<a class="setrow ${m ? 'master' : ''}${sc ? ' setcol' : ''}${done ? ' complete' : ''}" ${sc ? `style="--sc1:${sc[0].join(',')};--sc2:${sc[1].join(',')}"` : ''} href="#/set/${encodeURIComponent(r.set_id)}"><div class="logobox">${setLogo(r.ib, 'setlogo', r.name, r.set_id)}${m ? `<span class="crown">${ico('crown', 12)}</span>` : ''}</div><div class="col" style="flex:1;min-width:0;gap:3px"><div class="row" style="gap:6px;min-width:0"><b class="ell">${esc(r.name)}</b>${done && !m ? '' : tag}${abbrTag(r.abbr)}</div><div class="between" style="gap:8px;min-width:0"><span class="muted ell">${esc(r.serie)} · ${r.release_date ? esc(r.release_date.slice(0, 4)) : ''}${setsFilter === 'otros' || setsFilter === 'mine' ? ' · ' + esc(LANGS[r.lang] || r.lang) : ''}</span>${done ? '<span class="donebadge">✓ Completo</span>' : ''}</div>
         <div class="between" style="gap:8px;margin-top:3px"><div class="bar thin ${done ? 'gold' : ''}" style="flex:1"><div style="width:${p}%"></div></div><span class="cnt ${o || g.xh ? 'has' : ''}" ${m && !o ? `data-sn="${esc(r.set_id)}"` : ''}>${done ? '✓ ' : ''}${cntTxt || ''}</span></div><span class="setmoney" data-sm="${esc(r.set_id)}" data-done="${done ? 1 : ''}">&nbsp;</span></div></a>`;
     }).join('') || '<p class="muted">No hay sets que coincidan.</p>';
     const myDraw = ++moneyDraw;
@@ -915,7 +915,7 @@ function viewSets() {
       document.querySelectorAll('[data-sm]').forEach(el => { const m = M[el.dataset.sm]; if (!m || !m.total) { el.textContent = ''; return; }
         if (m.have && !isMasterSet(el.dataset.sm) && (m.rareMiss || el.dataset.done)) {
           const rare = m.rareMiss ? ` · raras ★ <b>${eur(m.rareMiss)}</b>` : '';
-          el.innerHTML = `Llevas <b>${eur(m.have)}</b> · ${el.dataset.done ? 'completo' : `faltan <b>${eur(Math.max(0, m.total - m.have - m.rareMiss))}</b>`}${rare}`; return; }
+          el.innerHTML = `Llevas <b>${eur(m.have)}</b> · ${el.dataset.done ? 'base completa' : `faltan <b>${eur(Math.max(0, m.total - m.have - m.rareMiss))}</b>`}${rare}`; return; }
         el.innerHTML = m.have ? `Llevas <b>${eur(m.have)}</b> de ${eur(m.total)} · faltan <b>${eur(m.total - m.have)}</b>` : `Coleccionarlo entero: <b>${eur(m.total)}</b>`; }); }, 30);
   };
   $view.innerHTML = `<div class="stack"><div class="between"><h1>Colección</h1></div>

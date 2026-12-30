@@ -468,6 +468,20 @@ ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;l
 .dexslot .slot0{width:52px;height:72px;border-radius:6px;border:2px dashed var(--line);display:grid;place-items:center;color:var(--tx3);font-size:20px;flex:none}
 .pokeimg{width:52px;height:52px;object-fit:contain;image-rendering:pixelated;flex:none}
 button.meta.dexb{border:0;font:inherit;font-size:13px;font-weight:600;cursor:pointer}button.meta.dexb.on{color:#E3B341}
+/* set completado: tarjeta dorada */
+.setrow.complete{position:relative;overflow:hidden;margin:10px 0;padding:14px 12px;border:1.5px solid #E3B341;border-radius:16px;
+  background:radial-gradient(120% 140% at 0 0,rgba(255,224,138,.30),transparent 55%),linear-gradient(120deg,rgba(227,179,65,.26),rgba(227,179,65,.09) 55%,rgba(255,224,138,.22));
+  box-shadow:0 0 0 1px rgba(255,224,138,.18) inset,0 6px 22px rgba(227,179,65,.22)}
+.setrow.complete>*{position:relative;z-index:1}
+.setrow.complete::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,240,190,.28),transparent);transform:translateX(-120%);animation:goldsweep 5s ease-in-out infinite}
+@keyframes goldsweep{0%,55%{transform:translateX(-120%)}100%{transform:translateX(340%)}}
+.setrow.complete .donebadge{margin-left:0;flex:none;white-space:nowrap}
+.setrow.complete .cnt.has,.setrow.complete .setmoney b{color:#F5D77A}
+.setrow.complete .abbr{border-color:rgba(227,179,65,.6);color:#F5D77A}
+#sethead.done{border:1.5px solid #E3B341;background:radial-gradient(120% 140% at 0 0,rgba(255,224,138,.22),transparent 55%),linear-gradient(120deg,rgba(227,179,65,.20),rgba(227,179,65,.06) 60%,rgba(255,224,138,.16));box-shadow:0 6px 26px rgba(227,179,65,.20)}
+#sethead.done>.between:first-child .up,#sethead.done .part.ok b{color:#F5D77A}
+html[data-theme=light] .setrow.complete .cnt.has,html[data-theme=light] .setrow.complete .setmoney b,html[data-theme=light] .setrow.complete .abbr,html[data-theme=light] #sethead.done>.between:first-child .up,html[data-theme=light] #sethead.done .part.ok b{color:#8A5F00}
+@media (prefers-reduced-motion:reduce){.setrow.complete::after{animation:none}}
 </style>
 </head>
 <body>
@@ -486,6 +500,6 @@ button.meta.dexb{border:0;font:inherit;font-size:13px;font-weight:600;cursor:poi
 <script src="calendario.js?v=1"></script>
 <script src="orden.js?v=19"></script>
 <script src="pokedex.js?v=1"></script>
-<script src="app.js?v=33"></script>
+<script src="app.js?v=34"></script>
 </body>
 </html>
